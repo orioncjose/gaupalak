@@ -1,0 +1,47 @@
+{
+  "summary": "Gau Sevak iteration-2 fully verified. Backend: 14/14 pytest cases pass in /app/backend/tests/test_gau_sevak.py — GET /api/me returns new fields (name='', punya=0); legacy MVP-1 user auto-backfilled (punya = feed_count*2); POST /api/me/name accepts 'Bhakti Sharma' and mirrors to leaderboard with is_you=true, rejects empty/whitespace with 400, truncates 40-char names to 30; GET /api/leaderboard returns 7 demo donors sorted by punya desc with Radha Sharma top (punya=142); POST /api/feed grants +2 punya per call (BONUS_MULTIPLIER=2), increments feed_count and total_donated; self row reflects new punya immediately; mock recharge + verify credits wallet and is idempotent; insufficient balance returns 402; amount validation 400 on out-of-range. Frontend (390x844): Title 'गौ सेवक / GAU SEVAK' visible (no 'GAU RAKSHAK' present). Bonus banner reads 'Brahma Muhurta Bonus! 2X Punya'. Stat cards show 'PUNYA' (testID stat-punya) and 'DONATED' (testID stat-donated). When name unset, set-name-cta shown; tapping opens modal with name-input + name-save → after save, edit-name-row shows 'You: Bhakti Sharma' and leaderboard appends row '8 Bhakti Sharma (You) 0/2'. Leaderboard has 7→8 rows (lb-row-0..7), scrollable inside ScrollView. With wallet ₹100, feed-cow-button shows 'Feed Nandini (2x Punya) · ₹10'; pressing it triggers cow-eating image swap, grass, rotating divine light rays + LinearGradient halo, and 14 falling marigold petals; backend call updates UI to punya=2, donated=₹10, wallet=₹90, and after ~1.5s the 'You' leaderboard row reflects punya=2. Wallet screen still labels the small stat as '1 FEEDS' (uses feed_count); request only renamed home stat to PUNYA, but flagging for consistency. Audio (Pixabay CDN) returns 403 in headless preview — expected per request. RN-Web deprecation warnings persist: 'shadow*' props and 'props.pointerEvents' (carry-over from iteration 1).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "wallet", "issues": ["Stat label inside the balance card still reads 'FEEDS' while the home screen now uses 'PUNYA'. Either rename to 'Punya' (and show me.punya) or keep 'Feeds' explicitly — current inconsistency may confuse users. Reference: /app/frontend/app/wallet.tsx"]}
+    ],
+    "react_native_issues": [
+      {"component": "Animated.View pointerEvents prop", "issue": "props.pointerEvents is deprecated on web. Move pointerEvents into style. Reference: /app/frontend/app/index.tsx:342 (divineWrap), /app/frontend/app/index.tsx:363 (grassWrap), /app/frontend/app/index.tsx:368 (petalLayer)."},
+      {"component": "StyleSheet shadow* props", "issue": "shadow* style props deprecated on RN-Web; replace with boxShadow or Platform.select. Reference: /app/frontend/app/index.tsx:867-870 (feedBtn) and /app/frontend/app/wallet.tsx."},
+      {"component": "Pixabay audio URLs", "issue": "FLUTE_URL, COWBELL_URL, TEMPLE_BELL_URL all return HTTP 403 in headless web preview; non-blocking but audio cue won't play. Bundle local mp3s in /app/frontend/assets/audio for reliability. Reference: /app/frontend/app/index.tsx:47-49."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gau_sevak.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional: rename wallet screen 'FEEDS' stat to 'PUNYA' (and display me.punya) to match home screen terminology.",
+    "Polish: move pointerEvents='none' from prop into style.pointerEvents (divineWrap, grassWrap, petalLayer) — already raised in iteration 1.",
+    "Polish: replace shadow* props with boxShadow / Platform.select to silence RN-Web warnings — already raised in iteration 1.",
+    "Optional: bundle local audio (flute, cowbell, temple bell) as Pixabay CDN currently 403s; native Expo Go may also block hotlinking."
+  ],
+  "critical_code_review_comments": [
+    "server.py _get_or_create_user() correctly backfills name='' and punya=feed_count*BONUS_MULTIPLIER for legacy users on first hit — verified by test_me_backfills_legacy_user.",
+    "_upsert_self_donor() correctly removes the 'self' donor row when name is cleared and only injects once name is set — leaderboard test confirms is_you flag.",
+    "Race condition note from iteration 1 still applies: /api/feed uses read-modify-write on wallet_balance / punya. Acceptable for single-user MVP; consider $inc for atomicity if multi-user.",
+    "POST /api/me/name returns 422 (Pydantic) when 'name' field is missing entirely; only returns 400 for empty/whitespace strings as required. Spec says 400 for empty — satisfied. Missing-key 422 is acceptable default.",
+    "index.tsx Petal component computes inline style closures inside .map — fine for 14 items but consider memoising if increased."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_gau_sevak.py (created)",
+    "/app/test_reports/pytest/pytest_results.xml (regenerated)",
+    "/app/test_reports/iteration_2.json (created)"
+  ],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "100% (all critical flows verified)"},
+  "seed_data_creation": "Tests reset the default-user document, transactions, and the donors 'self' row before/after the module. Demo donors are auto-seeded by FastAPI on startup if empty.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend endpoints stable: /api/me, /api/me/name, /api/feed, /api/wallet/create-order, /api/wallet/verify, /api/leaderboard. Demo donors auto-seed on startup (7 entries). BONUS_MULTIPLIER=2 grants 2 punya per feed. Frontend home is a ScrollView with fixed bottom bar; testIDs: mute-toggle, wallet-balance-card, wallet-balance-text, bonus-banner, stat-punya, stat-donated, set-name-cta, edit-name-row, name-input, name-save, leaderboard-list, lb-row-{n}, feed-cow-button, recharge-cta, error-banner. Audio 403 from Pixabay is expected; ignore.",
+  "rca_of_issue": "N/A — no bugs found in iteration 2."
+}

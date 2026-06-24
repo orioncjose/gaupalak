@@ -1,10 +1,10 @@
 /**
- * Gau Rakshak — Home screen.
- * Realistic white-cow-with-golden-horns visual, idle motion, Feed button,
- * wallet balance badge, mute toggle. Tapping Feed deducts INR 10 from the
- * wallet (via /api/feed) and animates the cow eating grass.
+ * Gau Sevak — Home screen.
+ * Realistic animated cow with golden horns. Tapping Feed deducts ₹10, awards 2 Punya
+ * (Brahma Muhurta bonus), animates divine light + marigold petals + temple bells.
+ * Below the action area sits a "set your name" prompt and a scrollable leaderboard.
  */
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -13,6 +13,11 @@ import {
   Image,
   ActivityIndicator,
   Pressable,
+  ScrollView,
+  Modal,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -28,6 +33,7 @@ import Animated, {
   withDelay,
   Easing,
   runOnJS,
+  interpolate,
 } from "react-native-reanimated";
 import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
@@ -38,15 +44,33 @@ const GRASS = require("../assets/images/grass.png");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 
-// Royalty-free audio (Pixabay CDN)
 const FLUTE_URL = "https://cdn.pixabay.com/audio/2023/06/14/audio_d4d0c11bdb.mp3";
 const COWBELL_URL = "https://cdn.pixabay.com/audio/2022/03/19/audio_d3e5a7e2b3.mp3";
+const TEMPLE_BELL_URL = "https://cdn.pixabay.com/audio/2022/03/10/audio_eddb1c01a3.mp3";
+
+const PETAL_COUNT = 14;
+const PETAL_POSITIONS = Array.from({ length: PETAL_COUNT }, (_, i) => ({
+  left: `${(i * 100) / PETAL_COUNT + (i % 2 === 0 ? 3 : 7)}%`,
+  delay: (i % 6) * 120,
+  size: 18 + (i % 3) * 4,
+  spin: i % 2 === 0 ? 1 : -1,
+}));
 
 type Me = {
   user_id: string;
+  name: string;
   wallet_balance: number;
   total_donated: number;
   feed_count: number;
+  punya: number;
+};
+
+type Donor = {
+  donor_id: string;
+  name: string;
+  punya: number;
+  total_donated: number;
+  is_you: boolean;
 };
 
 export default function Home() {
@@ -54,20 +78,30 @@ export default function Home() {
   const router = useRouter();
 
   const [me, setMe] = useState<Me | null>(null);
+  const [leaderboard, setLeaderboard] = useState<Donor[]>([]);
   const [feeding, setFeeding] = useState(false);
   const [muted, setMuted] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [nameModal, setNameModal] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
 
+  // ----- cow idle animation values -----
   const breathe = useSharedValue(1);
   const bobY = useSharedValue(0);
+  const headTilt = useSharedValue(0);
+
+  // ----- feeding animation values -----
   const eatOpacity = useSharedValue(0);
   const grassOpacity = useSharedValue(0);
   const grassTranslate = useSharedValue(20);
-  const sparkle = useSharedValue(0);
+  const divineRot = useSharedValue(0);
+  const divineOpacity = useSharedValue(0);
+  const petalsActive = useSharedValue(0);
 
   // ----- audio -----
   const flute = useAudioPlayer(FLUTE_URL);
   const bell = useAudioPlayer(COWBELL_URL);
+  const templeBell = useAudioPlayer(TEMPLE_BELL_URL);
 
   useEffect(() => {
     if (flute) {
@@ -86,11 +120,11 @@ export default function Home() {
     if (flute) flute.volume = muted ? 0 : 0.35;
   }, [muted, flute]);
 
-  // ----- idle animations -----
+  // ----- idle animation (continuous) -----
   useEffect(() => {
     breathe.value = withRepeat(
       withSequence(
-        withTiming(1.025, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
+        withTiming(1.03, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
         withTiming(1.0, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
       ),
       -1,
@@ -98,58 +132,72 @@ export default function Home() {
     );
     bobY.value = withRepeat(
       withSequence(
-        withTiming(-4, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
+        withTiming(-5, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
         withTiming(0, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
+      ),
+      -1,
+      false,
+    );
+    headTilt.value = withRepeat(
+      withSequence(
+        withTiming(1.5, { duration: 2600, easing: Easing.inOut(Easing.sin) }),
+        withTiming(-1.5, { duration: 2600, easing: Easing.inOut(Easing.sin) }),
       ),
       -1,
       false,
     );
   }, []);
 
-  // ----- fetch user -----
-  const fetchMe = useCallback(async () => {
+  // ----- data -----
+  const fetchAll = useCallback(async () => {
     try {
-      const r = await fetch(`${BACKEND_URL}/api/me`);
-      if (!r.ok) throw new Error(`status ${r.status}`);
-      const data = (await r.json()) as Me;
-      setMe(data);
-    } catch (e: any) {
-      setErrorBanner("Unable to reach server. Pull to retry.");
+      const [meRes, lbRes] = await Promise.all([
+        fetch(`${BACKEND_URL}/api/me`).then((r) => r.json()),
+        fetch(`${BACKEND_URL}/api/leaderboard`).then((r) => r.json()),
+      ]);
+      setMe(meRes);
+      setLeaderboard(lbRes);
+    } catch {
+      setErrorBanner("Unable to reach server. Pull down to retry.");
     }
   }, []);
 
   useEffect(() => {
-    fetchMe();
-  }, [fetchMe]);
+    fetchAll();
+  }, [fetchAll]);
 
   useFocusEffect(
     useCallback(() => {
-      fetchMe();
-    }, [fetchMe]),
+      fetchAll();
+    }, [fetchAll]),
   );
 
   // ----- feeding flow -----
-  const runEatAnimation = useCallback(() => {
+  const runFeedAnimation = useCallback(() => {
     grassOpacity.value = withTiming(1, { duration: 350 });
     grassTranslate.value = withTiming(0, { duration: 350 });
-    eatOpacity.value = withDelay(150, withTiming(1, { duration: 450 }));
-    sparkle.value = withSequence(
-      withTiming(1, { duration: 300 }),
-      withDelay(2200, withTiming(0, { duration: 500 })),
-    );
+    eatOpacity.value = withDelay(180, withTiming(1, { duration: 450 }));
 
-    // reset after ~3s
+    divineOpacity.value = withSequence(
+      withTiming(1, { duration: 350 }),
+      withDelay(2400, withTiming(0, { duration: 700 })),
+    );
+    divineRot.value = 0;
+    divineRot.value = withTiming(1, { duration: 3000, easing: Easing.linear });
+
+    petalsActive.value = 0;
+    petalsActive.value = withTiming(1, { duration: 3000, easing: Easing.linear });
+
     setTimeout(() => {
       eatOpacity.value = withTiming(0, { duration: 600 });
       grassOpacity.value = withDelay(400, withTiming(0, { duration: 500 }));
       grassTranslate.value = withDelay(400, withTiming(20, { duration: 500 }));
       runOnJS(setFeeding)(false);
-    }, 2800);
+    }, 3000);
   }, []);
 
   const handleFeed = async () => {
-    if (feeding) return;
-    if (!me) return;
+    if (feeding || !me) return;
     if (me.wallet_balance < 10) {
       setErrorBanner("Not enough balance. Please recharge your wallet.");
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -157,51 +205,89 @@ export default function Home() {
     }
     setFeeding(true);
     setErrorBanner(null);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
 
     try {
-      // Optimistically play sound + animation
       try {
+        if (templeBell) {
+          templeBell.seekTo(0);
+          templeBell.volume = muted ? 0 : 0.9;
+          templeBell.play();
+        }
         if (bell) {
           bell.seekTo(0);
-          bell.volume = muted ? 0 : 0.8;
+          bell.volume = muted ? 0 : 0.7;
           bell.play();
         }
       } catch {}
-      runEatAnimation();
+      runFeedAnimation();
 
       const r = await fetch(`${BACKEND_URL}/api/feed`, { method: "POST" });
-      if (!r.ok) {
-        const txt = await r.text();
-        throw new Error(txt || `status ${r.status}`);
-      }
+      if (!r.ok) throw new Error(await r.text());
       const updated = (await r.json()) as Me;
       setMe(updated);
-    } catch (e: any) {
+      // refresh leaderboard a bit later so the new punya total shows up
+      setTimeout(() => {
+        fetch(`${BACKEND_URL}/api/leaderboard`)
+          .then((r) => r.json())
+          .then(setLeaderboard)
+          .catch(() => {});
+      }, 1500);
+    } catch {
       setErrorBanner("Feed failed. Please try again.");
       setFeeding(false);
     }
   };
 
+  // ----- name submit -----
+  const openNameModal = () => {
+    setNameDraft(me?.name ?? "");
+    setNameModal(true);
+  };
+
+  const submitName = async () => {
+    const name = nameDraft.trim();
+    if (!name) return;
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/me/name`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!r.ok) throw new Error("failed");
+      const updated = (await r.json()) as Me;
+      setMe(updated);
+      setNameModal(false);
+      fetch(`${BACKEND_URL}/api/leaderboard`)
+        .then((r) => r.json())
+        .then(setLeaderboard)
+        .catch(() => {});
+    } catch {
+      setErrorBanner("Could not save name. Try again.");
+    }
+  };
+
   // ----- animated styles -----
   const cowStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: breathe.value }, { translateY: bobY.value }],
+    transform: [
+      { scale: breathe.value },
+      { translateY: bobY.value },
+      { rotate: `${headTilt.value}deg` },
+    ],
   }));
-  const idleStyle = useAnimatedStyle(() => ({
-    opacity: 1 - eatOpacity.value,
-  }));
-  const eatStyle = useAnimatedStyle(() => ({
-    opacity: eatOpacity.value,
-  }));
+  const idleStyle = useAnimatedStyle(() => ({ opacity: 1 - eatOpacity.value }));
+  const eatStyle = useAnimatedStyle(() => ({ opacity: eatOpacity.value }));
   const grassStyle = useAnimatedStyle(() => ({
     opacity: grassOpacity.value,
     transform: [{ translateY: grassTranslate.value }],
   }));
-  const sparkleStyle = useAnimatedStyle(() => ({
-    opacity: sparkle.value,
+  const divineStyle = useAnimatedStyle(() => ({
+    opacity: divineOpacity.value,
+    transform: [{ rotate: `${divineRot.value * 360}deg` }],
   }));
 
   const lowBalance = (me?.wallet_balance ?? 0) < 10;
+  const showSetName = !me?.name;
 
   return (
     <View style={styles.root}>
@@ -211,7 +297,6 @@ export default function Home() {
         style={StyleSheet.absoluteFill}
       />
 
-      {/* Top bar */}
       <SafeAreaView edges={["top"]} style={styles.topSafe}>
         <View style={styles.topBar}>
           <TouchableOpacity
@@ -227,8 +312,8 @@ export default function Home() {
           </TouchableOpacity>
 
           <View style={styles.titleWrap}>
-            <Text style={styles.titleHindi}>गौ रक्षक</Text>
-            <Text style={styles.titleEnglish}>GAU RAKSHAK</Text>
+            <Text style={styles.titleHindi}>गौ सेवक</Text>
+            <Text style={styles.titleEnglish}>GAU SEVAK</Text>
           </View>
 
           <TouchableOpacity
@@ -244,50 +329,134 @@ export default function Home() {
         </View>
       </SafeAreaView>
 
-      {/* Cow stage */}
-      <View style={styles.stage}>
-        <View style={styles.haloRing} />
-        <View style={styles.haloRingInner} />
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 200 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Cow stage */}
+        <View style={styles.stage}>
+          <View style={styles.haloRing} />
+          <View style={styles.haloRingInner} />
 
-        <Animated.View style={[styles.cowWrap, cowStyle]}>
-          <Animated.View style={[StyleSheet.absoluteFill, idleStyle]}>
-            <Image source={COW_IDLE} style={styles.cowImg} resizeMode="contain" />
+          {/* Divine light (only during feed) */}
+          <Animated.View pointerEvents="none" style={[styles.divineWrap, divineStyle]}>
+            <LinearGradient
+              colors={["rgba(255,215,90,0)", "rgba(255,215,90,0.55)", "rgba(255,255,255,0.0)"]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.divineGradient}
+            />
+            <View style={styles.divineRay1} />
+            <View style={styles.divineRay2} />
+            <View style={styles.divineRay3} />
           </Animated.View>
-          <Animated.View style={[StyleSheet.absoluteFill, eatStyle]}>
-            <Image source={COW_EATING} style={styles.cowImg} resizeMode="contain" />
+
+          <Animated.View style={[styles.cowWrap, cowStyle]}>
+            <Animated.View style={[StyleSheet.absoluteFill, idleStyle]}>
+              <Image source={COW_IDLE} style={styles.cowImg} resizeMode="contain" />
+            </Animated.View>
+            <Animated.View style={[StyleSheet.absoluteFill, eatStyle]}>
+              <Image source={COW_EATING} style={styles.cowImg} resizeMode="contain" />
+            </Animated.View>
           </Animated.View>
-        </Animated.View>
 
-        {/* grass overlay near cow's mouth/feet */}
-        <Animated.View style={[styles.grassWrap, grassStyle]} pointerEvents="none">
-          <Image source={GRASS} style={styles.grassImg} resizeMode="contain" />
-        </Animated.View>
+          <Animated.View style={[styles.grassWrap, grassStyle]} pointerEvents="none">
+            <Image source={GRASS} style={styles.grassImg} resizeMode="contain" />
+          </Animated.View>
 
-        {/* sparkles */}
-        <Animated.View style={[styles.sparkleWrap, sparkleStyle]} pointerEvents="none">
-          <Ionicons name="sparkles" size={28} color="#D4AF37" style={styles.sparkleA} />
-          <Ionicons name="sparkles" size={20} color="#FF9933" style={styles.sparkleB} />
-          <Ionicons name="sparkles" size={24} color="#D4AF37" style={styles.sparkleC} />
-        </Animated.View>
-      </View>
-
-      {/* Stats card */}
-      <View style={styles.statsRow}>
-        <View style={styles.statCard} testID="stat-feeds">
-          <Text style={styles.statValue}>{me?.feed_count ?? 0}</Text>
-          <Text style={styles.statLabel}>Feeds</Text>
+          {/* Falling marigold petals */}
+          <View style={styles.petalLayer} pointerEvents="none">
+            {PETAL_POSITIONS.map((p, i) => (
+              <Petal key={i} cfg={p} active={petalsActive} />
+            ))}
+          </View>
         </View>
-        <View style={styles.statCard} testID="stat-donated">
-          <Text style={styles.statValue}>₹{me?.total_donated ?? 0}</Text>
-          <Text style={styles.statLabel}>Donated</Text>
-        </View>
-      </View>
 
-      {/* Error banner */}
+        {/* Brahma Muhurta bonus banner */}
+        <View style={styles.bonusBanner} testID="bonus-banner">
+          <Ionicons name="sunny" size={18} color="#7A4A1E" />
+          <Text style={styles.bonusText}>
+            Brahma Muhurta Bonus! <Text style={styles.bonusStrong}>2X Punya</Text>
+          </Text>
+          <Ionicons name="sunny" size={18} color="#7A4A1E" />
+        </View>
+
+        {/* Stats */}
+        <View style={styles.statsRow}>
+          <View style={styles.statCard} testID="stat-punya">
+            <Text style={styles.statValue}>{me?.punya ?? 0}</Text>
+            <Text style={styles.statLabel}>Punya</Text>
+          </View>
+          <View style={styles.statCard} testID="stat-donated">
+            <Text style={styles.statValue}>₹{me?.total_donated ?? 0}</Text>
+            <Text style={styles.statLabel}>Donated</Text>
+          </View>
+        </View>
+
+        {/* Name CTA */}
+        {showSetName ? (
+          <TouchableOpacity
+            testID="set-name-cta"
+            style={styles.nameCta}
+            onPress={openNameModal}
+          >
+            <Ionicons name="person-add" size={18} color="#7A4A1E" />
+            <Text style={styles.nameCtaText}>Add your name to the leaderboard</Text>
+            <Ionicons name="chevron-forward" size={18} color="#7A4A1E" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            testID="edit-name-row"
+            style={styles.nameRow}
+            onPress={openNameModal}
+          >
+            <Ionicons name="person-circle" size={20} color="#7A4A1E" />
+            <Text style={styles.nameRowText}>
+              You: <Text style={styles.nameRowStrong}>{me?.name}</Text>
+            </Text>
+            <Ionicons name="create-outline" size={18} color="#A26A2E" />
+          </TouchableOpacity>
+        )}
+
+        {/* Leaderboard */}
+        <View style={styles.lbHeader}>
+          <Ionicons name="trophy" size={18} color="#D4AF37" />
+          <Text style={styles.lbHeaderText}>Leaderboard</Text>
+          <Text style={styles.lbHeaderSub}>Top Sevaks</Text>
+        </View>
+        <View style={styles.lbList} testID="leaderboard-list">
+          {leaderboard.length === 0 ? (
+            <Text style={styles.lbEmpty}>Loading donors…</Text>
+          ) : (
+            leaderboard.map((d, idx) => (
+              <View
+                key={d.donor_id}
+                style={[styles.lbRow, d.is_you && styles.lbRowYou]}
+                testID={`lb-row-${idx}`}
+              >
+                <View style={styles.lbRank}>
+                  <Text style={[styles.lbRankText, idx < 3 && styles.lbRankTop]}>
+                    {idx + 1}
+                  </Text>
+                </View>
+                <Text style={[styles.lbName, d.is_you && styles.lbNameYou]} numberOfLines={1}>
+                  {d.name}
+                  {d.is_you ? "  (You)" : ""}
+                </Text>
+                <View style={styles.lbPunya}>
+                  <Ionicons name="flower" size={12} color="#FF9933" />
+                  <Text style={styles.lbPunyaText}>{d.punya}</Text>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      </ScrollView>
+
       {errorBanner ? (
         <Pressable
           testID="error-banner"
-          style={styles.errorBanner}
+          style={[styles.errorBanner, { bottom: insets.bottom + 120 }]}
           onPress={() => setErrorBanner(null)}
         >
           <Text style={styles.errorText}>{errorBanner}</Text>
@@ -317,17 +486,87 @@ export default function Home() {
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <>
-                <Ionicons name="leaf" size={22} color="#FFFFFF" />
-                <Text style={styles.feedText}>Feed  ·  ₹10</Text>
+                <Ionicons name="leaf" size={20} color="#FFFFFF" />
+                <Text style={styles.feedText}>Feed Nandini (2x Punya) · ₹10</Text>
               </>
             )}
           </TouchableOpacity>
         )}
-        <Text style={styles.helperText}>
-          Tap to offer grass · Each feed donates ₹10
-        </Text>
       </View>
+
+      {/* Name modal */}
+      <Modal
+        visible={nameModal}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setNameModal(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalRoot}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={() => setNameModal(false)} />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Your name on the leaderboard</Text>
+            <Text style={styles.modalSub}>
+              This will be shown publicly to other sevaks.
+            </Text>
+            <TextInput
+              testID="name-input"
+              value={nameDraft}
+              onChangeText={setNameDraft}
+              placeholder="Enter your name"
+              placeholderTextColor="#B89568"
+              maxLength={30}
+              autoFocus
+              style={styles.modalInput}
+              onSubmitEditing={submitName}
+              returnKeyType="done"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancel}
+                onPress={() => setNameModal(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="name-save"
+                style={styles.modalSave}
+                onPress={submitName}
+              >
+                <Text style={styles.modalSaveText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
+  );
+}
+
+function Petal({
+  cfg,
+  active,
+}: {
+  cfg: { left: string; delay: number; size: number; spin: number };
+  active: Animated.SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    // active goes 0 → 1 over the feed window; map with delay
+    const local = Math.max(0, Math.min(1, active.value * 1.4 - cfg.delay / 3000));
+    const y = interpolate(local, [0, 1], [-40, 360]);
+    const opacity = local === 0 ? 0 : interpolate(local, [0, 0.1, 0.85, 1], [0, 1, 1, 0]);
+    const rot = local * 540 * cfg.spin;
+    return {
+      opacity,
+      transform: [{ translateY: y }, { rotate: `${rot}deg` }],
+    };
+  });
+  return (
+    <Animated.View style={[styles.petal, { left: cfg.left as any }, style]}>
+      <Ionicons name="flower" size={cfg.size} color="#FF7A1F" />
+    </Animated.View>
   );
 }
 
@@ -380,31 +619,34 @@ const styles = StyleSheet.create({
   },
   walletText: { color: "#7A4A1E", fontWeight: "700", fontSize: 14 },
 
+  scroll: { paddingBottom: 200 },
+
   stage: {
-    flex: 1,
+    height: 360,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 16,
+    marginBottom: 4,
   },
   haloRing: {
     position: "absolute",
-    width: 360,
-    height: 360,
-    borderRadius: 180,
+    width: 320,
+    height: 320,
+    borderRadius: 160,
     borderWidth: 1,
     borderColor: "rgba(212,175,55,0.35)",
   },
   haloRingInner: {
     position: "absolute",
-    width: 300,
-    height: 300,
-    borderRadius: 150,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
     borderWidth: 1,
     borderColor: "rgba(212,175,55,0.25)",
   },
   cowWrap: {
-    width: 340,
-    height: 340,
+    width: 300,
+    height: 300,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -413,22 +655,79 @@ const styles = StyleSheet.create({
     position: "absolute",
     bottom: 30,
     width: 140,
-    height: 90,
+    height: 80,
     alignItems: "center",
     justifyContent: "center",
   },
   grassImg: { width: "100%", height: "100%" },
 
-  sparkleWrap: { position: "absolute", width: 340, height: 340 },
-  sparkleA: { position: "absolute", top: 40, left: 40 },
-  sparkleB: { position: "absolute", top: 60, right: 50 },
-  sparkleC: { position: "absolute", bottom: 80, left: 80 },
+  divineWrap: {
+    position: "absolute",
+    width: 360,
+    height: 360,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  divineGradient: {
+    position: "absolute",
+    width: 360,
+    height: 360,
+    borderRadius: 180,
+  },
+  divineRay1: {
+    position: "absolute",
+    width: 3,
+    height: 360,
+    backgroundColor: "rgba(255,215,90,0.45)",
+    transform: [{ rotate: "0deg" }],
+  },
+  divineRay2: {
+    position: "absolute",
+    width: 3,
+    height: 360,
+    backgroundColor: "rgba(255,215,90,0.35)",
+    transform: [{ rotate: "45deg" }],
+  },
+  divineRay3: {
+    position: "absolute",
+    width: 3,
+    height: 360,
+    backgroundColor: "rgba(255,215,90,0.35)",
+    transform: [{ rotate: "-45deg" }],
+  },
+
+  petalLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: "hidden",
+  },
+  petal: { position: "absolute", top: 0 },
+
+  bonusBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    alignSelf: "center",
+    backgroundColor: "#FFF0DA",
+    borderColor: "#D4AF37",
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 18,
+    borderRadius: 9999,
+    marginTop: 4,
+  },
+  bonusText: { color: "#7A4A1E", fontSize: 13, fontWeight: "600" },
+  bonusStrong: { color: "#CC7A29", fontWeight: "800" },
 
   statsRow: {
     flexDirection: "row",
     gap: 12,
     paddingHorizontal: 16,
-    marginBottom: 8,
+    marginTop: 16,
   },
   statCard: {
     flex: 1,
@@ -439,7 +738,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F0E0B8",
   },
-  statValue: { fontSize: 20, fontWeight: "700", color: "#7A4A1E" },
+  statValue: { fontSize: 22, fontWeight: "700", color: "#7A4A1E" },
   statLabel: {
     fontSize: 11,
     color: "#A26A2E",
@@ -448,9 +747,93 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
 
-  errorBanner: {
+  nameCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     marginHorizontal: 16,
-    marginTop: 8,
+    marginTop: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E8C97A",
+  },
+  nameCtaText: { flex: 1, color: "#7A4A1E", fontWeight: "600", fontSize: 14 },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: "rgba(255,255,255,0.65)",
+    borderRadius: 12,
+  },
+  nameRowText: { flex: 1, color: "#7A4A1E", fontSize: 13 },
+  nameRowStrong: { fontWeight: "700" },
+
+  lbHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 20,
+    marginTop: 22,
+    marginBottom: 10,
+  },
+  lbHeaderText: {
+    color: "#7A4A1E",
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: 1.5,
+    textTransform: "uppercase",
+  },
+  lbHeaderSub: { flex: 1, textAlign: "right", color: "#A26A2E", fontSize: 11, letterSpacing: 1 },
+  lbList: { marginHorizontal: 16, gap: 6 },
+  lbEmpty: { color: "#A26A2E", textAlign: "center", paddingVertical: 16 },
+  lbRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#F0E0B8",
+  },
+  lbRowYou: { borderColor: "#FF9933", backgroundColor: "#FFF6E6" },
+  lbRank: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#FFF0DA",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  lbRankText: { color: "#7A4A1E", fontWeight: "700", fontSize: 12 },
+  lbRankTop: { color: "#CC7A29" },
+  lbName: { flex: 1, color: "#7A4A1E", fontSize: 14, fontWeight: "500" },
+  lbNameYou: { fontWeight: "800" },
+  lbPunya: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: "#FFF8F0",
+    borderRadius: 9999,
+    borderWidth: 1,
+    borderColor: "#F0E0B8",
+  },
+  lbPunyaText: { color: "#7A4A1E", fontSize: 12, fontWeight: "700" },
+
+  errorBanner: {
+    position: "absolute",
+    left: 16,
+    right: 16,
     backgroundColor: "#FFF0DA",
     borderColor: "#D88E3C",
     borderWidth: 1,
@@ -460,7 +843,18 @@ const styles = StyleSheet.create({
   },
   errorText: { color: "#7A4A1E", fontSize: 13, textAlign: "center" },
 
-  bottomBar: { paddingHorizontal: 24, paddingTop: 12, alignItems: "center" },
+  bottomBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: "rgba(255,248,240,0.97)",
+    borderTopWidth: 1,
+    borderTopColor: "#F0E0B8",
+    alignItems: "center",
+  },
   feedBtn: {
     width: "100%",
     flexDirection: "row",
@@ -468,7 +862,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 10,
     backgroundColor: "#4CAF50",
-    paddingVertical: 18,
+    paddingVertical: 16,
     borderRadius: 9999,
     shadowColor: "#2E7D32",
     shadowOpacity: 0.3,
@@ -479,9 +873,9 @@ const styles = StyleSheet.create({
   feedBtnBusy: { backgroundColor: "#7CB87E" },
   feedText: {
     color: "#FFFFFF",
-    fontSize: 18,
-    fontWeight: "700",
-    letterSpacing: 1.2,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: 0.8,
   },
   rechargeCta: {
     width: "100%",
@@ -490,18 +884,50 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 10,
     backgroundColor: "#FF9933",
-    paddingVertical: 18,
+    paddingVertical: 16,
     borderRadius: 9999,
-    shadowColor: "#CC7A29",
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
     elevation: 6,
   },
-  helperText: {
-    marginTop: 10,
-    fontSize: 12,
-    color: "#A26A2E",
-    letterSpacing: 0.5,
+
+  modalRoot: { flex: 1, justifyContent: "center", alignItems: "center" },
+  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(40,20,0,0.5)" },
+  modalCard: {
+    width: "85%",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: "#D4AF37",
   },
+  modalTitle: { fontSize: 17, fontWeight: "800", color: "#7A4A1E" },
+  modalSub: { color: "#A26A2E", fontSize: 12, marginTop: 4 },
+  modalInput: {
+    marginTop: 16,
+    backgroundColor: "#FFF8F0",
+    borderWidth: 1,
+    borderColor: "#E8C97A",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: "#7A4A1E",
+  },
+  modalActions: { flexDirection: "row", gap: 10, marginTop: 16 },
+  modalCancel: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 9999,
+    borderWidth: 1,
+    borderColor: "#E8C97A",
+    alignItems: "center",
+  },
+  modalCancelText: { color: "#7A4A1E", fontWeight: "700" },
+  modalSave: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 9999,
+    backgroundColor: "#FF9933",
+    alignItems: "center",
+  },
+  modalSaveText: { color: "#FFFFFF", fontWeight: "800" },
 });
