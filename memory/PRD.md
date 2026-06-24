@@ -1,37 +1,38 @@
-# Gau Rakshak — Product Requirements (MVP)
+# Gau Sevak — Product Requirements (Iter 2)
 
 ## Concept
-A devotional Android mobile game where the user feeds a sacred cow (Gau Mata) through ₹10 donations. Tapping "Feed" triggers a realistic cow-eating animation with sounds.
+Devotional Android mobile game where users feed sacred cow "Nandini" via ₹10 donations. Each feed earns **Punya** (merit). Currently a **Brahma Muhurta Bonus** is active → 2× Punya per feed. A public leaderboard ranks top Sevaks.
 
-## Implemented in MVP
-1. **Home Screen**
-   - Realistic AI-generated image (Gemini Nano Banana) of a white cow with golden horns standing in a traditional Indian temple courtyard with marigolds, rangoli and warm sunset lighting
-   - Idle animations: subtle breathing (scale 1 → 1.025) and gentle head bob (translateY)
-   - Hindi+English title (गौ रक्षक / GAU RAKSHAK), wallet badge, mute toggle
-2. **Feed Flow**
-   - Tapping "Feed" calls `POST /api/feed` → deducts ₹10, increments donations & feed counter
-   - Cross-fades to "cow eating grass" image, grass image rises into view, sparkle icons twinkle
-   - Cow-bell sound on tap, Indian flute background music loop
-3. **Wallet & Recharge**
-   - Wallet balance, total donated, feed count displayed
-   - Recharge screen with presets ₹50 / ₹100 / ₹500 / ₹1000
-   - **Razorpay (test mode)** integration via WebView + signature verification
-   - MOCK mode active until real `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are added to `/app/backend/.env`
+## Implemented
+### Home
+- Title **गौ सेवक / GAU SEVAK**, wallet badge, mute toggle
+- Realistic AI-generated white cow with golden horns (Gemini Nano Banana) on Indian temple background
+- **Idle animations**: subtle breathing scale + gentle head bob + slight head tilt (rotation)
+- **Bonus banner**: "Brahma Muhurta Bonus! 2X Punya"
+- Stats cards: **Punya** + **Donated**
+- "Add your name to the leaderboard" CTA → modal with text input → name saved
+- After name set: "You: <name>" row with edit option
+- Scrollable leaderboard (7 demo donors + "self" entry once name is set, sorted by Punya desc, "(You)" highlight)
+- Feed button: **"Feed Nandini (2x Punya) · ₹10"**
+
+### Feed flow
+- Tap → ₹10 deducted, +2 Punya credited, feed_count +1
+- Animations: cow image cross-fades to eating pose, grass image rises, **rotating golden divine-light halo** with rays, **falling marigold petals** (14 staggered)
+- **Sounds**: cow bell + temple bell + Indian flute background loop
+- Leaderboard auto-refreshes ~1.5s after feed
+- Haptic feedback (heavy impact)
+
+### Wallet
+- Balance / Punya / Donated displayed
+- Recharge presets ₹50/₹100/₹500/₹1000
+- Razorpay test-mode integration via WebView (MOCK mode active until real keys added)
 
 ## Backend
 - FastAPI + MongoDB (`gau_rakshak` DB)
-- Routes (all `/api`-prefixed): `GET /me`, `POST /feed`, `POST /wallet/create-order`, `POST /wallet/verify`
-- Idempotent verify endpoint; rejects amounts outside ₹10 – ₹1,00,000
-- Single default-user model (no auth in MVP per user request)
-
-## Frontend
-- Expo Router (`app/index.tsx`, `app/wallet.tsx`)
-- `react-native-reanimated` animations, `expo-audio`, `expo-haptics`, `react-native-webview`
-- Saffron / cream / gold palette per design guidelines
-
-## Integration / Asset Generation
-- One-time `/app/backend/generate_assets.py` produced `cow_idle.png`, `cow_eating.png` via Nano Banana; `grass.png` sourced from Pexels
-- Audio streamed from Pixabay royalty-free CDN
+- User model now has `name` and `punya` fields (legacy users auto-backfilled)
+- New endpoints: `POST /api/me/name`, `GET /api/leaderboard`
+- 7 demo donors auto-seeded on startup
+- BONUS_MULTIPLIER = 2
 
 ## Razorpay Switch-to-Live
 Replace placeholders in `/app/backend/.env`:
@@ -39,9 +40,8 @@ Replace placeholders in `/app/backend/.env`:
 RAZORPAY_KEY_ID=rzp_test_<your_key>
 RAZORPAY_KEY_SECRET=<your_secret>
 ```
-No code change needed — backend auto-detects placeholders and switches modes.
 
-## Out of Scope (deferred per user)
+## Out of Scope (deferred)
 - Donation cause / charity recipient selection
-- Leaderboard / social features
-- Authentication
+- Multi-user auth (currently single default-user)
+- Toggling bonus on/off based on time-of-day

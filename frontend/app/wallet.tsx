@@ -27,6 +27,7 @@ type Me = {
   wallet_balance: number;
   total_donated: number;
   feed_count: number;
+  punya: number;
 };
 
 type OrderResp = {
@@ -148,8 +149,8 @@ export default function Wallet() {
           <View style={styles.balanceDivider} />
           <View style={styles.balanceStats}>
             <View style={styles.balanceStat}>
-              <Text style={styles.balanceStatValue}>{me?.feed_count ?? 0}</Text>
-              <Text style={styles.balanceStatLabel}>Feeds</Text>
+              <Text style={styles.balanceStatValue}>{me?.punya ?? 0}</Text>
+              <Text style={styles.balanceStatLabel}>Punya</Text>
             </View>
             <View style={styles.vline} />
             <View style={styles.balanceStat}>
@@ -186,7 +187,8 @@ export default function Wallet() {
             <Text style={styles.summaryAmount}>₹{selected}</Text> to your wallet.
           </Text>
           <Text style={styles.summaryHint}>
-            Each feed costs ₹10. ₹{selected} = {Math.floor(selected / 10)} feeds.
+            Each feed costs ₹10 and earns 2 Punya. ₹{selected} ={" "}
+            {Math.floor(selected / 10) * 2} Punya.
           </Text>
         </View>
 
