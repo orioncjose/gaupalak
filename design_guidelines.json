@@ -1,0 +1,125 @@
+{
+  "theme": "light",
+  "archetype": "Organic & Earthy (Sacred Serenity)",
+  "color_palette": {
+    "primary": "#FF9933",
+    "primary_dark": "#CC7A29",
+    "secondary": "#D4AF37",
+    "background": "#FFF8F0",
+    "surface": "#FFFFFF",
+    "text_primary": "#2C3E50",
+    "text_secondary": "#596876",
+    "success": "#4CAF50",
+    "success_dark": "#2E7D32"
+  },
+  "typography": {
+    "heading_font": "Playfair Display",
+    "body_font": "Lato",
+    "h1": { "fontSize": 32, "lineHeight": 40, "fontWeight": "700" },
+    "h2": { "fontSize": 24, "lineHeight": 32, "fontWeight": "600" },
+    "h3": { "fontSize": 20, "lineHeight": 28, "fontWeight": "600" },
+    "body": { "fontSize": 16, "lineHeight": 24, "fontWeight": "400" },
+    "button": { "fontSize": 18, "lineHeight": 24, "fontWeight": "600", "letterSpacing": 1.2 }
+  },
+  "layout_spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "xxl": 48
+  },
+  "visual_enhancers": {
+    "border_radius": {
+      "sm": 4,
+      "md": 12,
+      "lg": 24,
+      "round": 9999
+    },
+    "shadows": {
+      "soft": "0px 4px 12px rgba(212, 175, 55, 0.15)",
+      "medium": "0px 8px 24px rgba(212, 175, 55, 0.25)"
+    },
+    "patterns": {
+      "mandala_opacity": 0.1,
+      "rangoli_border_color": "#D4AF37"
+    }
+  },
+  "components": {
+    "feed_button": {
+      "background": "#4CAF50",
+      "text_color": "#FFFFFF",
+      "border_radius": 9999,
+      "padding_vertical": 16,
+      "padding_horizontal": 32,
+      "shadow": "soft",
+      "typography": "button",
+      "data_testid": "feed-cow-button"
+    },
+    "wallet_card": {
+      "background": "#FFFFFF",
+      "border_width": 1,
+      "border_color": "#D4AF37",
+      "border_radius": 16,
+      "padding": 16,
+      "shadow": "soft",
+      "data_testid": "wallet-balance-card"
+    },
+    "wallet_recharge_button": {
+      "background": "#FF9933",
+      "text_color": "#FFFFFF",
+      "border_radius": 12,
+      "padding_vertical": 12,
+      "padding_horizontal": 24,
+      "data_testid": "wallet-recharge-button"
+    }
+  },
+  "animations": {
+    "cow_idle": {
+      "type": "loop",
+      "properties": ["scale", "translateY"],
+      "description": "Subtle breathing (scale 1 to 1.02), blinking eyes, and slight head bob."
+    },
+    "cow_eat": {
+      "type": "trigger",
+      "duration": 2000,
+      "description": "Head lowers to the grass, subtle chewing motion."
+    },
+    "grass_appear": {
+      "type": "fade_in_up",
+      "duration": 500
+    }
+  },
+  "audio": {
+    "background_music": "Indian flute loop (soft, meditative)",
+    "cow_bell": "Single clear cow bell sound triggered on 'Feed'",
+    "eat_sound": "Subtle munching sound"
+  },
+  "media": {
+    "images": [
+      {
+        "category": "cow_reference",
+        "url": "https://images.pexels.com/photos/30147593/pexels-photo-30147593.jpeg",
+        "description": "Close up of a beautiful sacred cow. Use this as a reference or base image for the realistic cow visual."
+      },
+      {
+        "category": "traditional_background",
+        "url": "https://images.pexels.com/photos/5791500/pexels-photo-5791500.jpeg",
+        "description": "Intricate circular ceiling architecture in a Jaipur temple. Use as a subtle watermark or background element with low opacity (10%)."
+      },
+      {
+        "category": "grass_bundle",
+        "url": "https://images.pexels.com/photos/14244633/pexels-photo-14244633.jpeg",
+        "description": "Green grass bundle, to be shown when the 'Feed' button is pressed."
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Use Expo React Native standard APIs for animations (Animated or react-native-reanimated) to implement the cow's subtle idle motions (breathing/head bobbing) and the feeding animation.",
+    "Implement Expo AV for the Indian flute background music (with a mute toggle) and cow bell sound effect on feed.",
+    "Use Razorpay test mode for wallet recharge flow.",
+    "All interactive elements MUST have a data-testid attribute (for React Native, map this appropriately using testID and ensure it maps to data-testid for web compatibility if exported to web).",
+    "Since files are .js, use standard PropTypes or JS docstrings for documentation, avoiding TypeScript syntax.",
+    "The UI should feel premium, sacred, and serene. Rely on the #FFF8F0 background and subtle #D4AF37 borders rather than heavy shadows or bold colors."
+  ]
+}
