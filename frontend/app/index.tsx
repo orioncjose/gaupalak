@@ -1,16 +1,18 @@
 /**
  * Gau Sevak — Home screen.
- * Realistic animated cow with golden horns. Tapping Feed deducts ₹10, awards 2 Punya
- * (Brahma Muhurta bonus), animates divine light + marigold petals + temple bells.
- * Below the action area sits a "set your name" prompt and a scrollable leaderboard.
+ *
+ * - Animated cow GIFs (idle + eating) rendered via expo-image
+ * - Time-aware bonus (Brahma Muhurta 04:00–06:00, Godhuli 16:30–19:30, both 2x)
+ * - Tagline, milestone badges (10/50/100 Punya), daily darshan streak
+ * - Scrollable leaderboard with optional self-name
+ * - Razorpay wallet recharge (MOCK in dev)
  */
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
   Pressable,
   ScrollView,
@@ -19,6 +21,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
+import { Image as ExpoImage } from "expo-image";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -38,8 +41,8 @@ import Animated, {
 import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 
-const COW_IDLE = require("../assets/images/cow_idle.png");
-const COW_EATING = require("../assets/images/cow_eating.png");
+const COW_IDLE = require("../assets/images/cow_idle.gif");
+const COW_EATING = require("../assets/images/cow_eating.gif");
 const GRASS = require("../assets/images/grass.png");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
@@ -56,6 +59,19 @@ const PETAL_POSITIONS = Array.from({ length: PETAL_COUNT }, (_, i) => ({
   spin: i % 2 === 0 ? 1 : -1,
 }));
 
+type Bonus = {
+  name: string | null;
+  multiplier: number;
+  ends_at: string | null;
+};
+
+type Milestone = {
+  threshold: number;
+  title: string;
+  icon: string;
+  unlocked: boolean;
+};
+
 type Me = {
   user_id: string;
   name: string;
@@ -63,6 +79,9 @@ type Me = {
   total_donated: number;
   feed_count: number;
   punya: number;
+  streak_days: number;
+  bonus: Bonus;
+  milestones: Milestone[];
 };
 
 type Donor = {
@@ -85,13 +104,8 @@ export default function Home() {
   const [nameModal, setNameModal] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
 
-  // ----- cow idle animation values -----
-  const breathe = useSharedValue(1);
-  const bobY = useSharedValue(0);
-  const headTilt = useSharedValue(0);
-
-  // ----- feeding animation values -----
-  const eatOpacity = useSharedValue(0);
+  // ----- feeding animation values (cow itself is a GIF, so no idle transform) -----
+  const showEating = useSharedValue(0);
   const grassOpacity = useSharedValue(0);
   const grassTranslate = useSharedValue(20);
   const divineRot = useSharedValue(0);
@@ -119,34 +133,6 @@ export default function Home() {
   useEffect(() => {
     if (flute) flute.volume = muted ? 0 : 0.35;
   }, [muted, flute]);
-
-  // ----- idle animation (continuous) -----
-  useEffect(() => {
-    breathe.value = withRepeat(
-      withSequence(
-        withTiming(1.03, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
-        withTiming(1.0, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
-    );
-    bobY.value = withRepeat(
-      withSequence(
-        withTiming(-5, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
-    );
-    headTilt.value = withRepeat(
-      withSequence(
-        withTiming(1.5, { duration: 2600, easing: Easing.inOut(Easing.sin) }),
-        withTiming(-1.5, { duration: 2600, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
-    );
-  }, []);
 
   // ----- data -----
   const fetchAll = useCallback(async () => {
@@ -176,7 +162,7 @@ export default function Home() {
   const runFeedAnimation = useCallback(() => {
     grassOpacity.value = withTiming(1, { duration: 350 });
     grassTranslate.value = withTiming(0, { duration: 350 });
-    eatOpacity.value = withDelay(180, withTiming(1, { duration: 450 }));
+    showEating.value = withDelay(180, withTiming(1, { duration: 400 }));
 
     divineOpacity.value = withSequence(
       withTiming(1, { duration: 350 }),
@@ -189,7 +175,7 @@ export default function Home() {
     petalsActive.value = withTiming(1, { duration: 3000, easing: Easing.linear });
 
     setTimeout(() => {
-      eatOpacity.value = withTiming(0, { duration: 600 });
+      showEating.value = withTiming(0, { duration: 500 });
       grassOpacity.value = withDelay(400, withTiming(0, { duration: 500 }));
       grassTranslate.value = withDelay(400, withTiming(20, { duration: 500 }));
       runOnJS(setFeeding)(false);
@@ -226,7 +212,6 @@ export default function Home() {
       if (!r.ok) throw new Error(await r.text());
       const updated = (await r.json()) as Me;
       setMe(updated);
-      // refresh leaderboard a bit later so the new punya total shows up
       setTimeout(() => {
         fetch(`${BACKEND_URL}/api/leaderboard`)
           .then((r) => r.json())
@@ -268,15 +253,8 @@ export default function Home() {
   };
 
   // ----- animated styles -----
-  const cowStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: breathe.value },
-      { translateY: bobY.value },
-      { rotate: `${headTilt.value}deg` },
-    ],
-  }));
-  const idleStyle = useAnimatedStyle(() => ({ opacity: 1 - eatOpacity.value }));
-  const eatStyle = useAnimatedStyle(() => ({ opacity: eatOpacity.value }));
+  const idleStyle = useAnimatedStyle(() => ({ opacity: 1 - showEating.value }));
+  const eatStyle = useAnimatedStyle(() => ({ opacity: showEating.value }));
   const grassStyle = useAnimatedStyle(() => ({
     opacity: grassOpacity.value,
     transform: [{ translateY: grassTranslate.value }],
@@ -288,6 +266,9 @@ export default function Home() {
 
   const lowBalance = (me?.wallet_balance ?? 0) < 10;
   const showSetName = !me?.name;
+  const multiplier = me?.bonus?.multiplier ?? 1;
+  const bonusName = me?.bonus?.name ?? null;
+  const bonusEndsAt = me?.bonus?.ends_at ?? null;
 
   return (
     <View style={styles.root}>
@@ -327,6 +308,20 @@ export default function Home() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        <Text style={styles.tagline} testID="tagline">
+          We partner with Gaushalas across India. Every offering on the app helps feed and care for real cows.
+        </Text>
+
+        {/* Streak chip */}
+        <View style={styles.streakWrap}>
+          <View style={styles.streakChip} testID="streak-chip">
+            <Ionicons name="flame" size={14} color="#E25A1C" />
+            <Text style={styles.streakText}>
+              {(me?.streak_days ?? 0) || 1} day darshan streak
+            </Text>
+          </View>
+        </View>
       </SafeAreaView>
 
       <ScrollView
@@ -338,7 +333,6 @@ export default function Home() {
           <View style={styles.haloRing} />
           <View style={styles.haloRingInner} />
 
-          {/* Divine light (only during feed) */}
           <Animated.View pointerEvents="none" style={[styles.divineWrap, divineStyle]}>
             <LinearGradient
               colors={["rgba(255,215,90,0)", "rgba(255,215,90,0.55)", "rgba(255,255,255,0.0)"]}
@@ -351,20 +345,27 @@ export default function Home() {
             <View style={styles.divineRay3} />
           </Animated.View>
 
-          <Animated.View style={[styles.cowWrap, cowStyle]}>
+          <View style={styles.cowWrap}>
             <Animated.View style={[StyleSheet.absoluteFill, idleStyle]}>
-              <Image source={COW_IDLE} style={styles.cowImg} resizeMode="contain" />
+              <ExpoImage
+                source={COW_IDLE}
+                style={styles.cowImg}
+                contentFit="contain"
+              />
             </Animated.View>
             <Animated.View style={[StyleSheet.absoluteFill, eatStyle]}>
-              <Image source={COW_EATING} style={styles.cowImg} resizeMode="contain" />
+              <ExpoImage
+                source={COW_EATING}
+                style={styles.cowImg}
+                contentFit="contain"
+              />
             </Animated.View>
-          </Animated.View>
+          </View>
 
           <Animated.View style={[styles.grassWrap, grassStyle]} pointerEvents="none">
-            <Image source={GRASS} style={styles.grassImg} resizeMode="contain" />
+            <ExpoImage source={GRASS} style={styles.grassImg} contentFit="contain" />
           </Animated.View>
 
-          {/* Falling marigold petals */}
           <View style={styles.petalLayer} pointerEvents="none">
             {PETAL_POSITIONS.map((p, i) => (
               <Petal key={i} cfg={p} active={petalsActive} />
@@ -372,14 +373,29 @@ export default function Home() {
           </View>
         </View>
 
-        {/* Brahma Muhurta bonus banner */}
-        <View style={styles.bonusBanner} testID="bonus-banner">
-          <Ionicons name="sunny" size={18} color="#7A4A1E" />
-          <Text style={styles.bonusText}>
-            Brahma Muhurta Bonus! <Text style={styles.bonusStrong}>2X Punya</Text>
-          </Text>
-          <Ionicons name="sunny" size={18} color="#7A4A1E" />
-        </View>
+        {/* Bonus banner (time-aware) */}
+        {bonusName ? (
+          <View style={styles.bonusBanner} testID="bonus-banner">
+            <Ionicons
+              name={bonusName === "Godhuli" ? "moon" : "sunny"}
+              size={18}
+              color="#7A4A1E"
+            />
+            <Text style={styles.bonusText}>
+              {bonusName} Bonus! <Text style={styles.bonusStrong}>{multiplier}X Punya</Text>
+              {bonusEndsAt ? (
+                <Text style={styles.bonusUntil}>  ·  ends {bonusEndsAt}</Text>
+              ) : null}
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.bonusBanner, styles.bonusBannerMuted]} testID="bonus-banner">
+            <Ionicons name="time-outline" size={16} color="#A26A2E" />
+            <Text style={styles.bonusTextMuted}>
+              Next bonus: Brahma Muhurta 04:00 · Godhuli 16:30
+            </Text>
+          </View>
+        )}
 
         {/* Stats */}
         <View style={styles.statsRow}>
@@ -391,6 +407,38 @@ export default function Home() {
             <Text style={styles.statValue}>₹{me?.total_donated ?? 0}</Text>
             <Text style={styles.statLabel}>Donated</Text>
           </View>
+        </View>
+
+        {/* Milestone badges */}
+        <View style={styles.badgesHeader}>
+          <Ionicons name="ribbon" size={16} color="#D4AF37" />
+          <Text style={styles.badgesHeaderText}>Milestones</Text>
+        </View>
+        <View style={styles.badgesRow} testID="badges-row">
+          {(me?.milestones ?? []).map((m) => (
+            <View
+              key={m.threshold}
+              style={[styles.badgeCard, m.unlocked ? styles.badgeUnlocked : styles.badgeLocked]}
+              testID={`badge-${m.threshold}`}
+            >
+              <View
+                style={[
+                  styles.badgeIconWrap,
+                  m.unlocked ? styles.badgeIconUnlocked : styles.badgeIconLocked,
+                ]}
+              >
+                <Ionicons
+                  name={(m.unlocked ? m.icon : "lock-closed") as any}
+                  size={18}
+                  color={m.unlocked ? "#FFFFFF" : "#A26A2E"}
+                />
+              </View>
+              <Text style={[styles.badgeTitle, !m.unlocked && styles.badgeTitleLocked]}>
+                {m.title}
+              </Text>
+              <Text style={styles.badgeThreshold}>{m.threshold} Punya</Text>
+            </View>
+          ))}
         </View>
 
         {/* Name CTA */}
@@ -487,7 +535,9 @@ export default function Home() {
             ) : (
               <>
                 <Ionicons name="leaf" size={20} color="#FFFFFF" />
-                <Text style={styles.feedText}>Feed Nandini (2x Punya) · ₹10</Text>
+                <Text style={styles.feedText}>
+                  Feed ({multiplier}x Punya) · ₹10
+                </Text>
               </>
             )}
           </TouchableOpacity>
@@ -553,7 +603,6 @@ function Petal({
   active: Animated.SharedValue<number>;
 }) {
   const style = useAnimatedStyle(() => {
-    // active goes 0 → 1 over the feed window; map with delay
     const local = Math.max(0, Math.min(1, active.value * 1.4 - cfg.delay / 3000));
     const y = interpolate(local, [0, 1], [-40, 360]);
     const opacity = local === 0 ? 0 : interpolate(local, [0, 0.1, 0.85, 1], [0, 1, 1, 0]);
@@ -580,7 +629,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingTop: 6,
-    paddingBottom: 8,
+    paddingBottom: 6,
   },
   iconBtn: {
     width: 40,
@@ -619,43 +668,69 @@ const styles = StyleSheet.create({
   },
   walletText: { color: "#7A4A1E", fontWeight: "700", fontSize: 14 },
 
+  tagline: {
+    color: "#7A4A1E",
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    paddingHorizontal: 24,
+    paddingTop: 6,
+    paddingBottom: 4,
+    fontStyle: "italic",
+  },
+
+  streakWrap: { alignItems: "center", paddingBottom: 4 },
+  streakChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    backgroundColor: "#FFF0DA",
+    borderColor: "#E25A1C",
+    borderWidth: 1,
+    borderRadius: 9999,
+  },
+  streakText: { color: "#7A4A1E", fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+
   scroll: { paddingBottom: 200 },
 
   stage: {
-    height: 360,
+    height: 320,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 16,
+    marginTop: 4,
     marginBottom: 4,
   },
   haloRing: {
     position: "absolute",
-    width: 320,
-    height: 320,
-    borderRadius: 160,
+    width: 300,
+    height: 300,
+    borderRadius: 150,
     borderWidth: 1,
     borderColor: "rgba(212,175,55,0.35)",
   },
   haloRingInner: {
     position: "absolute",
-    width: 260,
-    height: 260,
-    borderRadius: 130,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
     borderWidth: 1,
     borderColor: "rgba(212,175,55,0.25)",
   },
   cowWrap: {
-    width: 300,
-    height: 300,
+    width: 280,
+    height: 280,
     alignItems: "center",
     justifyContent: "center",
   },
   cowImg: { width: "100%", height: "100%" },
   grassWrap: {
     position: "absolute",
-    bottom: 30,
-    width: 140,
-    height: 80,
+    bottom: 16,
+    width: 130,
+    height: 70,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -663,47 +738,39 @@ const styles = StyleSheet.create({
 
   divineWrap: {
     position: "absolute",
-    width: 360,
-    height: 360,
+    width: 320,
+    height: 320,
     alignItems: "center",
     justifyContent: "center",
   },
   divineGradient: {
     position: "absolute",
-    width: 360,
-    height: 360,
-    borderRadius: 180,
+    width: 320,
+    height: 320,
+    borderRadius: 160,
   },
   divineRay1: {
     position: "absolute",
     width: 3,
-    height: 360,
+    height: 320,
     backgroundColor: "rgba(255,215,90,0.45)",
-    transform: [{ rotate: "0deg" }],
   },
   divineRay2: {
     position: "absolute",
     width: 3,
-    height: 360,
+    height: 320,
     backgroundColor: "rgba(255,215,90,0.35)",
     transform: [{ rotate: "45deg" }],
   },
   divineRay3: {
     position: "absolute",
     width: 3,
-    height: 360,
+    height: 320,
     backgroundColor: "rgba(255,215,90,0.35)",
     transform: [{ rotate: "-45deg" }],
   },
 
-  petalLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: "hidden",
-  },
+  petalLayer: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
   petal: { position: "absolute", top: 0 },
 
   bonusBanner: {
@@ -720,8 +787,14 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     marginTop: 4,
   },
+  bonusBannerMuted: {
+    backgroundColor: "rgba(255,255,255,0.5)",
+    borderColor: "#F0E0B8",
+  },
   bonusText: { color: "#7A4A1E", fontSize: 13, fontWeight: "600" },
   bonusStrong: { color: "#CC7A29", fontWeight: "800" },
+  bonusUntil: { color: "#A26A2E", fontWeight: "500", fontSize: 11 },
+  bonusTextMuted: { color: "#A26A2E", fontSize: 12 },
 
   statsRow: {
     flexDirection: "row",
@@ -747,12 +820,63 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
 
+  badgesHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 20,
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  badgesHeaderText: {
+    color: "#7A4A1E",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 1.5,
+    textTransform: "uppercase",
+  },
+  badgesRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  badgeCard: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#F0E0B8",
+  },
+  badgeUnlocked: { borderColor: "#D4AF37" },
+  badgeLocked: { opacity: 0.7 },
+  badgeIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
+  },
+  badgeIconUnlocked: { backgroundColor: "#FF9933" },
+  badgeIconLocked: { backgroundColor: "#F0E0B8" },
+  badgeTitle: {
+    color: "#7A4A1E",
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  badgeTitleLocked: { color: "#A26A2E", fontWeight: "600" },
+  badgeThreshold: { color: "#A26A2E", fontSize: 10, marginTop: 2 },
+
   nameCta: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     marginHorizontal: 16,
-    marginTop: 16,
+    marginTop: 18,
     paddingVertical: 14,
     paddingHorizontal: 16,
     backgroundColor: "#FFFFFF",
@@ -766,7 +890,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     marginHorizontal: 16,
-    marginTop: 16,
+    marginTop: 18,
     paddingVertical: 10,
     paddingHorizontal: 14,
     backgroundColor: "rgba(255,255,255,0.65)",
@@ -871,12 +995,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   feedBtnBusy: { backgroundColor: "#7CB87E" },
-  feedText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-  },
+  feedText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", letterSpacing: 0.8 },
   rechargeCta: {
     width: "100%",
     flexDirection: "row",

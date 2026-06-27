@@ -1,21 +1,27 @@
 """Gau Sevak backend.
 
 Endpoints:
-  GET  /api/me                          -> current user profile (auto-creates default-user)
+  GET  /api/me                          -> current user (auto-creates, ticks darshan streak,
+                                            returns active bonus window)
   POST /api/me/name        {name}       -> set/update display name for leaderboard
-  POST /api/feed                        -> deduct 10 from wallet, +2 punya, update leaderboard
+  POST /api/feed                        -> deduct 10, +Punya x active multiplier, update stats
   POST /api/wallet/create-order {amount}-> Razorpay order (mock if no keys)
   POST /api/wallet/verify {order_id,..} -> verify Razorpay signature + credit wallet
-  GET  /api/leaderboard                 -> top 50 donors sorted by punya desc
+  GET  /api/leaderboard                 -> top donors sorted by punya desc
 
-Punya: each feed grants 1 Punya x bonus_multiplier (currently 2x for Brahma Muhurta bonus).
-Single auth-less MVP: the current user is always "default-user".
+Bonus windows (IST = UTC+5:30):
+  Brahma Muhurta   04:00–06:00  -> 2x Punya
+  Godhuli          16:30–19:30  -> 2x Punya
+  Otherwise                       1x Punya
+
+Darshan streak: ticked on every GET /api/me. Same-day reads keep streak; consecutive-day
+reads (yesterday IST) increment; any larger gap resets to 1.
 """
 
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Literal, Optional
 
@@ -35,8 +41,8 @@ RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 
 DEFAULT_USER_ID = "default-user"
-FEED_COST = 10        # rupees per feed
-BONUS_MULTIPLIER = 2  # Brahma Muhurta bonus → 2x Punya per feed
+FEED_COST = 10
+IST = timezone(timedelta(hours=5, minutes=30))
 
 RAZORPAY_MOCK_MODE = (
     not RAZORPAY_KEY_ID
@@ -58,8 +64,50 @@ logger.info(f"Razorpay mode: {'MOCK' if RAZORPAY_MOCK_MODE else 'LIVE-TEST'}")
 
 
 # ---------------------------------------------------------------------------
+# Time-aware bonus
+# ---------------------------------------------------------------------------
+def _ist_now() -> datetime:
+    return datetime.now(IST)
+
+
+def _active_bonus(now_ist: Optional[datetime] = None) -> dict:
+    """Returns {name, multiplier, ends_at_ist}. When no bonus is active, name=None & mult=1."""
+    n = now_ist or _ist_now()
+    minutes = n.hour * 60 + n.minute
+
+    brahma_start, brahma_end = 4 * 60, 6 * 60                    # 04:00 - 06:00 IST
+    godhuli_start, godhuli_end = 16 * 60 + 30, 19 * 60 + 30      # 16:30 - 19:30 IST
+
+    if brahma_start <= minutes < brahma_end:
+        return {"name": "Brahma Muhurta", "multiplier": 2, "ends_at": "06:00"}
+    if godhuli_start <= minutes < godhuli_end:
+        return {"name": "Godhuli", "multiplier": 2, "ends_at": "19:30"}
+    return {"name": None, "multiplier": 1, "ends_at": None}
+
+
+# ---------------------------------------------------------------------------
 # Models
 # ---------------------------------------------------------------------------
+class Bonus(BaseModel):
+    name: Optional[str] = None
+    multiplier: int = 1
+    ends_at: Optional[str] = None
+
+
+MILESTONES = [
+    {"threshold": 10,  "title": "First Steps",   "icon": "leaf"},
+    {"threshold": 50,  "title": "Devoted Sevak", "icon": "flower"},
+    {"threshold": 100, "title": "Param Bhakt",   "icon": "trophy"},
+]
+
+
+class Milestone(BaseModel):
+    threshold: int
+    title: str
+    icon: str
+    unlocked: bool
+
+
 class User(BaseModel):
     user_id: str = DEFAULT_USER_ID
     name: str = ""
@@ -67,6 +115,10 @@ class User(BaseModel):
     total_donated: int = 0
     feed_count: int = 0
     punya: int = 0
+    streak_days: int = 0
+    last_darshan_date: Optional[str] = None  # IST yyyy-mm-dd
+    bonus: Bonus = Field(default_factory=Bonus)
+    milestones: List[Milestone] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -112,47 +164,95 @@ class NameRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Helpers / seed
+# Seed / helpers
 # ---------------------------------------------------------------------------
 DEMO_DONORS = [
-    {"donor_id": "demo-1", "name": "Radha Sharma", "punya": 142, "total_donated": 710},
-    {"donor_id": "demo-2", "name": "Arjun Patel", "punya": 96, "total_donated": 480},
-    {"donor_id": "demo-3", "name": "Sita Iyer", "punya": 78, "total_donated": 390},
-    {"donor_id": "demo-4", "name": "Vikram Singh", "punya": 54, "total_donated": 270},
-    {"donor_id": "demo-5", "name": "Meera Joshi", "punya": 40, "total_donated": 200},
-    {"donor_id": "demo-6", "name": "Karan Reddy", "punya": 28, "total_donated": 140},
-    {"donor_id": "demo-7", "name": "Ananya Gupta", "punya": 16, "total_donated": 80},
+    {"donor_id": "demo-1", "name": "Radha Sharma",  "punya": 142, "total_donated": 710},
+    {"donor_id": "demo-2", "name": "Arjun Patel",   "punya": 96,  "total_donated": 480},
+    {"donor_id": "demo-3", "name": "Sita Iyer",     "punya": 78,  "total_donated": 390},
+    {"donor_id": "demo-4", "name": "Vikram Singh",  "punya": 54,  "total_donated": 270},
+    {"donor_id": "demo-5", "name": "Meera Joshi",   "punya": 40,  "total_donated": 200},
+    {"donor_id": "demo-6", "name": "Karan Reddy",   "punya": 28,  "total_donated": 140},
+    {"donor_id": "demo-7", "name": "Ananya Gupta",  "punya": 16,  "total_donated": 80},
 ]
 
 
-async def _get_or_create_user() -> dict:
+def _milestones_for(punya: int) -> List[dict]:
+    return [
+        {**m, "unlocked": punya >= m["threshold"]} for m in MILESTONES
+    ]
+
+
+def _build_user_response(doc: dict) -> User:
+    bonus = _active_bonus()
+    milestones = _milestones_for(doc.get("punya", 0))
+    payload = {
+        **doc,
+        "bonus": Bonus(**bonus),
+        "milestones": [Milestone(**m) for m in milestones],
+    }
+    return User(**payload)
+
+
+async def _tick_streak(user: dict) -> dict:
+    """Mutates and persists streak based on today's IST date."""
+    today_ist = _ist_now().date().isoformat()
+    last = user.get("last_darshan_date")
+    if last == today_ist:
+        return user  # already counted today
+    if not last:
+        new_streak = 1
+    else:
+        try:
+            last_date = datetime.fromisoformat(last).date()
+            today_date = _ist_now().date()
+            diff = (today_date - last_date).days
+            if diff == 1:
+                new_streak = user.get("streak_days", 0) + 1
+            elif diff > 1:
+                new_streak = 1
+            else:
+                new_streak = max(user.get("streak_days", 0), 1)
+        except Exception:
+            new_streak = 1
+
+    await db.users.update_one(
+        {"user_id": DEFAULT_USER_ID},
+        {"$set": {"streak_days": new_streak, "last_darshan_date": today_ist}},
+    )
+    user["streak_days"] = new_streak
+    user["last_darshan_date"] = today_ist
+    return user
+
+
+async def _get_or_create_user(tick_streak: bool = False) -> dict:
     user = await db.users.find_one({"user_id": DEFAULT_USER_ID}, {"_id": 0})
-    if user:
-        # backfill new fields if missing (handles upgrades from MVP-1)
-        updates = {}
-        if "name" not in user:
-            updates["name"] = ""
-        if "punya" not in user:
-            updates["punya"] = user.get("feed_count", 0) * BONUS_MULTIPLIER
-        if updates:
-            await db.users.update_one({"user_id": DEFAULT_USER_ID}, {"$set": updates})
-            user.update(updates)
-        return user
-    new_user = User().model_dump()
-    await db.users.insert_one(new_user.copy())
-    return new_user
+    if not user:
+        new_user = User().model_dump(exclude={"bonus", "milestones"})
+        await db.users.insert_one(new_user.copy())
+        user = await db.users.find_one({"user_id": DEFAULT_USER_ID}, {"_id": 0})
+
+    # backfill new fields
+    defaults = {"name": "", "punya": 0, "streak_days": 0, "last_darshan_date": None}
+    updates = {k: v for k, v in defaults.items() if k not in user}
+    if updates:
+        if "punya" in updates:
+            updates["punya"] = user.get("feed_count", 0) * 2
+        await db.users.update_one({"user_id": DEFAULT_USER_ID}, {"$set": updates})
+        user.update(updates)
+
+    if tick_streak:
+        user = await _tick_streak(user)
+    return user
 
 
 async def _seed_demo_donors_if_empty():
-    existing = await db.donors.count_documents({})
-    if existing == 0:
+    if await db.donors.count_documents({}) == 0:
         await db.donors.insert_many([d.copy() for d in DEMO_DONORS])
 
 
 async def _upsert_self_donor(user: dict):
-    """Mirror the current user into the donors collection so they appear on the leaderboard."""
     if not user.get("name"):
-        # only show on leaderboard once they've set a display name
         await db.donors.delete_one({"donor_id": "self"})
         return
     await db.donors.update_one(
@@ -183,13 +283,17 @@ async def startup():
 
 @api.get("/")
 async def root():
-    return {"app": "Gau Sevak", "razorpay_mock": RAZORPAY_MOCK_MODE, "bonus": f"{BONUS_MULTIPLIER}x"}
+    return {
+        "app": "Gau Sevak",
+        "razorpay_mock": RAZORPAY_MOCK_MODE,
+        "bonus": _active_bonus(),
+    }
 
 
 @api.get("/me", response_model=User)
 async def get_me():
-    user = await _get_or_create_user()
-    return User(**user)
+    user = await _get_or_create_user(tick_streak=True)
+    return _build_user_response(user)
 
 
 @api.post("/me/name", response_model=User)
@@ -201,16 +305,17 @@ async def set_name(payload: NameRequest):
     await db.users.update_one({"user_id": DEFAULT_USER_ID}, {"$set": {"name": name}})
     user = await db.users.find_one({"user_id": DEFAULT_USER_ID}, {"_id": 0})
     await _upsert_self_donor(user)
-    return User(**user)
+    return _build_user_response(user)
 
 
 @api.post("/feed", response_model=User)
 async def feed_cow():
-    user = await _get_or_create_user()
+    user = await _get_or_create_user(tick_streak=True)
     if user["wallet_balance"] < FEED_COST:
         raise HTTPException(status_code=402, detail="Insufficient wallet balance. Please recharge.")
 
-    punya_gained = 1 * BONUS_MULTIPLIER
+    multiplier = _active_bonus()["multiplier"]
+    punya_gained = 1 * multiplier
     new_balance = user["wallet_balance"] - FEED_COST
     new_total = user.get("total_donated", 0) + FEED_COST
     new_count = user.get("feed_count", 0) + 1
@@ -235,7 +340,7 @@ async def feed_cow():
 
     updated = await db.users.find_one({"user_id": DEFAULT_USER_ID}, {"_id": 0})
     await _upsert_self_donor(updated)
-    return User(**updated)
+    return _build_user_response(updated)
 
 
 @api.post("/wallet/create-order", response_model=CreateOrderResponse)
@@ -280,7 +385,7 @@ async def verify_payment(payload: VerifyPaymentRequest):
         raise HTTPException(status_code=404, detail="Order not found")
     if txn["status"] == "success":
         user = await _get_or_create_user()
-        return User(**user)
+        return _build_user_response(user)
     if txn["type"] != "recharge":
         raise HTTPException(status_code=400, detail="Not a recharge order")
 
@@ -309,7 +414,7 @@ async def verify_payment(payload: VerifyPaymentRequest):
     new_balance = user["wallet_balance"] + txn["amount"]
     await db.users.update_one({"user_id": DEFAULT_USER_ID}, {"$set": {"wallet_balance": new_balance}})
     updated = await db.users.find_one({"user_id": DEFAULT_USER_ID}, {"_id": 0})
-    return User(**updated)
+    return _build_user_response(updated)
 
 
 @api.get("/leaderboard", response_model=List[Donor])
