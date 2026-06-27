@@ -1,0 +1,58 @@
+{
+  "summary": "Frontend-only review for new Share Punya composite-card flow. Home retains all prior features (tagline, streak chip, bonus banner, milestone badges, leaderboard, wallet, feed). New share-punya-cta is present and routes to /share. /share screen renders fully with the composite card (GAU SEVAK + गौ सेवक branding, cow_share.png in circular frame, circular user-photo placeholder, punya pill, https://gausevak.in footer). Caption text matches the spec EXACTLY: 'I received 24 Punya for my donation through Gau Sevak App 🐄🌸 Join me: https://gausevak.in' (X = live /api/me.punya). Hardcoded APP_URL=\"https://gausevak.in\" verified at share.tsx:34. Pick photo, copy-caption, and share-on-whatsapp button taps all execute without crashing on the web preview (captureRef fails on web with a helpful error which is captured into the status banner — matches spec). Feed flow still works end-to-end (punya 28→30 with 2X Godhuli bonus). Back button returns to home when navigated from home. Minor design concern: the fixed bottom action bar can partially overlap the share-punya-cta on Home and the copy-caption-btn on /share at 390x844 viewport (in real usage extra scroll padding helps, but Playwright force-clicks were intercepted until dispatch_event was used).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Home (/)",
+        "issues": [
+          "share-punya-cta sits in the scroll feed but its bottom edge can be obscured by the fixed bottom action bar (Feed/Recharge) at 390x844. Bounding box observed at y=791-859 while viewport ends at 844 and bottom bar covers ~80px above that. Consider increasing ScrollView paddingBottom or rendering the CTA higher in the list."
+        ]
+      },
+      {
+        "screen": "/share",
+        "issues": [
+          "copy-caption-btn (inside caption-preview) can sit very close to / underneath the fixed Share-on-WhatsApp bottom bar on smaller screens, making it hard to tap reliably. Add more bottom padding to ScrollView or move the copy button above the caption text."
+        ]
+      }
+    ],
+    "react_native_issues": [
+      {
+        "component": "expo-image-picker",
+        "issue": "Deprecation warning at runtime: 'ImagePicker.MediaTypeOptions have been deprecated. Use ImagePicker.MediaType or an array of ImagePicker.MediaType instead.' Reference: /app/frontend/app/share.tsx:83"
+      },
+      {
+        "component": "shadow* style props",
+        "issue": "Console warning: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Triggered by shadowColor/shadowOpacity/shadowRadius/shadowOffset in styles.cardOuter (share.tsx:319-323) and styles.feedBtn (index.tsx:1010-1013). Pre-existing in repo but worth migrating."
+      },
+      {
+        "component": "react-native-reanimated",
+        "issue": "Warning: 'props.pointerEvents is deprecated. Use style.pointerEvents'. Comes from Animated.View pointerEvents=\"none\" in index.tsx:325. Pre-existing on Home; not introduced by share screen."
+      }
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Replace ImagePicker.MediaTypeOptions.Images with ImagePicker.MediaType.Images (or ['images']) in share.tsx pickPhoto to clear deprecation warning.",
+    "Increase ScrollView paddingBottom on /share (or move copy button above caption text) so copy-caption-btn is never overlapped by the fixed WhatsApp bottom bar at 390x844.",
+    "Optional polish: on Home, ensure share-punya-cta is not visually clipped by the sticky bottom action bar (currently relies on extra scroll).",
+    "Optional: migrate shadow* style props to boxShadow for RN Web warning cleanup (cosmetic).",
+    "Note for main agent: react-native-view-shot captureRef is not supported on web — share button on web will fail at captureRef step (before Sharing.isAvailableAsync()) and the catch block surfaces 'findNodeHandle is not supported on web'. On a real device this works fine; spec explicitly accepted graceful failure on web, so no code change strictly required."
+  ],
+  "critical_code_review_comments": [
+    "Hardcoded APP_URL='https://gausevak.in' is correctly placed at share.tsx:34 — matches spec.",
+    "BACKEND_URL is read from process.env.EXPO_PUBLIC_BACKEND_URL — good.",
+    "Both files use Text wrapping correctly for all strings; no raw text outside <Text>.",
+    "All interactive elements have testIDs as required (share-punya-cta, share-back, pick-photo-btn, copy-caption-btn, caption-preview, share-whatsapp-btn, share-status, open-settings-btn).",
+    "No MongoDB ObjectId leakage from /api/me used in this flow."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a", "frontend": "100% of spec'd flows verified (all UI elements render, caption exact-match, navigation works, feed flow intact). Web-only captureRef limitation is explicitly accepted in spec."},
+  "seed_data_creation": "None.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Frontend-only test. /share route works via direct URL and via tap on home share-punya-cta. To click share-punya-cta reliably under Playwright, use page.dispatch_event('[data-testid=share-punya-cta]', 'click') because the fixed bottom Feed bar can overlap it at 390x844. captureRef fails on web with 'findNodeHandle is not supported on web' which is surfaced into [data-testid=share-status] — this is expected on web and matches the spec. Live /api/me.punya at test time was 22→24→28→30 (single user, MOCK Razorpay, 2X Godhuli bonus active 16:30-19:30 IST).",
+  "rca_of_issue": "No blocking bugs. Minor UX overlap of fixed bottom bar over share-punya-cta and copy-caption-btn observed. Root cause: ScrollView paddingBottom (insets.bottom + 200 on Home, insets.bottom + 140 on Share) is sized for typical content but the share CTA on Home renders near the absolute bottom of the scroll content, and on /share the caption box's last child (Copy caption pill) ends close to the bottom bar. Fix: bump paddingBottom or restructure layout so the copy button isn't the last element before the fixed bar."
+}

@@ -451,6 +451,25 @@ export default function Home() {
           </TouchableOpacity>
         )}
 
+        {/* Share Punya card */}
+        <TouchableOpacity
+          testID="share-punya-cta"
+          style={styles.shareCta}
+          onPress={() => router.push("/share")}
+          activeOpacity={0.85}
+        >
+          <View style={styles.shareCtaIcon}>
+            <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.shareCtaTitle}>Share your Punya</Text>
+            <Text style={styles.shareCtaSub}>
+              Make a card with your photo and post to WhatsApp
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color="#7A4A1E" />
+        </TouchableOpacity>
+
         {/* Leaderboard */}
         <View style={styles.lbHeader}>
           <Ionicons name="trophy" size={18} color="#D4AF37" />
@@ -874,6 +893,30 @@ const styles = StyleSheet.create({
   },
   nameRowText: { flex: 1, color: "#7A4A1E", fontSize: 13 },
   nameRowStrong: { fontWeight: "700" },
+
+  shareCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginHorizontal: 16,
+    marginTop: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#25D366",
+  },
+  shareCtaIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#25D366",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shareCtaTitle: { color: "#7A4A1E", fontSize: 14, fontWeight: "800" },
+  shareCtaSub: { color: "#A26A2E", fontSize: 11, marginTop: 2 },
 
   lbHeader: {
     flexDirection: "row",
