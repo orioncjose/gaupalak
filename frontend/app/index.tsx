@@ -43,7 +43,6 @@ import * as Haptics from "expo-haptics";
 
 const COW_IDLE = require("../assets/images/cow_idle.gif");
 const COW_EATING = require("../assets/images/cow_eating.gif");
-const GRASS = require("../assets/images/grass.png");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 
@@ -106,8 +105,6 @@ export default function Home() {
 
   // ----- feeding animation values (cow itself is a GIF, so no idle transform) -----
   const showEating = useSharedValue(0);
-  const grassOpacity = useSharedValue(0);
-  const grassTranslate = useSharedValue(20);
   const divineRot = useSharedValue(0);
   const divineOpacity = useSharedValue(0);
   const petalsActive = useSharedValue(0);
@@ -160,9 +157,7 @@ export default function Home() {
 
   // ----- feeding flow -----
   const runFeedAnimation = useCallback(() => {
-    grassOpacity.value = withTiming(1, { duration: 350 });
-    grassTranslate.value = withTiming(0, { duration: 350 });
-    showEating.value = withDelay(180, withTiming(1, { duration: 400 }));
+    showEating.value = withTiming(1, { duration: 400 });
 
     divineOpacity.value = withSequence(
       withTiming(1, { duration: 350 }),
@@ -176,8 +171,6 @@ export default function Home() {
 
     setTimeout(() => {
       showEating.value = withTiming(0, { duration: 500 });
-      grassOpacity.value = withDelay(400, withTiming(0, { duration: 500 }));
-      grassTranslate.value = withDelay(400, withTiming(20, { duration: 500 }));
       runOnJS(setFeeding)(false);
     }, 3000);
   }, []);
@@ -255,10 +248,6 @@ export default function Home() {
   // ----- animated styles -----
   const idleStyle = useAnimatedStyle(() => ({ opacity: 1 - showEating.value }));
   const eatStyle = useAnimatedStyle(() => ({ opacity: showEating.value }));
-  const grassStyle = useAnimatedStyle(() => ({
-    opacity: grassOpacity.value,
-    transform: [{ translateY: grassTranslate.value }],
-  }));
   const divineStyle = useAnimatedStyle(() => ({
     opacity: divineOpacity.value,
     transform: [{ rotate: `${divineRot.value * 360}deg` }],
@@ -361,10 +350,6 @@ export default function Home() {
               />
             </Animated.View>
           </View>
-
-          <Animated.View style={[styles.grassWrap, grassStyle]} pointerEvents="none">
-            <ExpoImage source={GRASS} style={styles.grassImg} contentFit="contain" />
-          </Animated.View>
 
           <View style={styles.petalLayer} pointerEvents="none">
             {PETAL_POSITIONS.map((p, i) => (
@@ -726,15 +711,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cowImg: { width: "100%", height: "100%" },
-  grassWrap: {
-    position: "absolute",
-    bottom: 16,
-    width: 130,
-    height: 70,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  grassImg: { width: "100%", height: "100%" },
 
   divineWrap: {
     position: "absolute",
