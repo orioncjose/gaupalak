@@ -41,6 +41,8 @@ import Animated, {
 import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 
+import { storage } from "../src/utils/storage";
+
 const COW_IDLE = require("../assets/images/cow_idle.gif");
 const COW_EATING = require("../assets/images/cow_eating.gif");
 

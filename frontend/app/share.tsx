@@ -231,18 +231,9 @@ export default function ShareScreen() {
         ) : null}
 
         <View style={styles.captionBox} testID="caption-preview">
-          <Text style={styles.captionLabel}>Share caption</Text>
-          <Text style={styles.captionText}>
-            {caption || "Loading…"}
+          <Text style={styles.captionHintLabel}>
+            <Ionicons name="information-circle" size={11} color="#A26A2E" /> WhatsApp on Android doesn't accept pre-filled captions when sharing an image — we'll copy the caption to your clipboard so you can paste it in one tap.
           </Text>
-          <TouchableOpacity
-            testID="copy-caption-btn"
-            style={styles.copyBtn}
-            onPress={copyCaption}
-          >
-            <Ionicons name="copy-outline" size={14} color="#7A4A1E" />
-            <Text style={styles.copyBtnText}>Copy caption</Text>
-          </TouchableOpacity>
         </View>
 
         {status ? (
