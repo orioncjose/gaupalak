@@ -1,0 +1,63 @@
+{
+  "summary": "BLOCKER: Both home (/) and /share screens crash on mount with ReferenceErrors. Iteration 6 changes were only partially implemented. Home throws 'storage is not defined' at app/index.tsx:159 (storage utility is used but never imported — it exists at /app/frontend/src/utils/storage but no import statement was added). Share throws 'copyCaption is not defined' at app/share.tsx:241 (the old 'Share caption' preview + 'Copy caption' button widget was NOT removed as required; only the styles got partially renamed — the JSX still references the deleted handler and styles). No further testing possible — both flows (milestone celebration AND share screen) are completely broken. Backend GET /api/me returns punya=8 correctly. No deprecated expo packages detected in these two files.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "app/index.tsx (Home)",
+        "issue": "Runtime crash on mount: 'storage is not defined' at line 159. The seenMilestones useEffect calls storage.getItem / storage.setItem but no import was added. The storage utility exists at /app/frontend/src/utils/storage (index.ts / index.web.ts) and must be imported, e.g. `import { storage } from '../src/utils/storage';`. This completely blocks the entire screen — red Expo error overlay shown. NONE of the iteration-6 milestone celebration features can be exercised until this import is added.",
+        "testID": "n/a",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "app/share.tsx (Share screen)",
+        "issue": "Runtime crash on mount: 'copyCaption is not defined' at line 241. The required UX change (remove the visible 'Share caption' preview/copy widget and replace it with a small honest note explaining WhatsApp Android's caption limitation) was NOT actually applied. The captionBox JSX (lines 233–246) still renders <Text>Share caption</Text>, the caption preview text, and a 'Copy caption' TouchableOpacity wired to an undefined `copyCaption` handler. Styles captionLabel/captionText/copyBtn/copyBtnText are also no longer defined in the StyleSheet (only a new unused `captionHintLabel` style was added). The screen cannot mount at all.",
+        "testID": "caption-preview / copy-caption-btn",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Feed → cross 10 Punya → CelebrationModal",
+        "issue": "Cannot be verified — Home screen never mounts due to storage ReferenceError, so feed button is unreachable and CelebrationModal (testIDs celeb-share-btn, celeb-close-btn) cannot be triggered.",
+        "affected_testIDs": ["feed-cow-button", "celeb-share-btn", "celeb-close-btn"]
+      },
+      {
+        "flow": "celeb-share-btn → router.push('/share')",
+        "issue": "Even if reachable, the destination /share screen crashes on render — so the share routing flow is also broken end-to-end.",
+        "affected_testIDs": ["celeb-share-btn", "share-whatsapp-btn"]
+      },
+      {
+        "flow": "Idempotency / seen_milestones_v1 AsyncStorage write",
+        "issue": "Cannot test — the very code path that would write to storage is what's crashing on mount."
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "FIX 1 (Home): Add the missing storage import in /app/frontend/app/index.tsx. Use `import { storage } from '../src/utils/storage';` (verify the actual exported name in /app/frontend/src/utils/storage/index.ts and index.web.ts — it appears to be a `storage` object with getItem/setItem). Until this is added, the entire home screen is unusable.",
+    "FIX 2 (Share): In /app/frontend/app/share.tsx remove the entire JSX block (lines ~233–246) that renders the captionLabel <Text>Share caption</Text>, the caption preview, and the `Copy caption` TouchableOpacity. Replace it with a single small <Text> note inside the existing captionBox that starts with 'WhatsApp on Android' and explains the caption auto-copy behavior (per spec). Also delete the now-undefined `copyCaption` reference and stale styles `captionLabel` / `captionText` / `copyBtn` / `copyBtnText`. Keep `Clipboard.setStringAsync(caption)` inside handleShare untouched.",
+    "After both fixes, re-test: (a) Home mounts cleanly with stat-punya=8, (b) one feed during current Godhuli 2x window crosses to 10 Punya and triggers CelebrationModal with title 'First Steps', confetti, '10 Punya' pill, celeb-share-btn + celeb-close-btn, (c) dismissing + reloading + feeding again does NOT re-show the modal (idempotency via seen_milestones_v1 in localStorage on web), (d) 20 more feeds crosses 50 → 'Devoted Sevak' modal fires, (e) tapping celeb-share-btn routes to /share which now shows the 'WhatsApp on Android…' note and no Copy-caption widget, (f) share-whatsapp-btn doesn't crash (Sharing unavailable on web is acceptable)."
+  ],
+  "critical_code_review_comments": [
+    "index.tsx uses `storage` symbol at 3 sites (lines 159, 185, 198) with no matching import — this is a compile-passes-but-runtime-crashes class of bug; a quick grep would have caught it before commit.",
+    "share.tsx references undefined identifier `copyCaption` and undefined styles `captionLabel`/`captionText`/`copyBtn`/`copyBtnText`. TypeScript should have flagged the missing function/styles; suggests the edit was applied without running tsc / lint.",
+    "share.tsx has a new but unused style `captionHintLabel` (line 479) — left-over half-edit; supports the conclusion that only the StyleSheet half of the requested change was applied while the JSX half was forgotten.",
+    "index.tsx is 1372 lines — over the 700-line guideline. Splitting CelebrationModal + Confetti + Petal into separate component files would also have prevented this kind of regression by isolating responsibilities."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "N/A (not in scope this iteration)",
+    "frontend": "0% — both screens under test crash on mount; zero of the 10 listed iteration-6 acceptance items could be exercised"
+  },
+  "seed_data_creation": "None. Backend already pre-seeded by main agent (user_id=default-user, punya=8, wallet_balance=1000, name empty) — verified via the body text on home: '₹1000', 'PUNYA 8', 'Add your name to the leaderboard' all rendered before the crash overlay covered the screen.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Two blocking ReferenceErrors must be fixed by E1 before any retest. After fix, web testing requires clearing localStorage key 'seen_milestones_v1' between idempotency runs. The Godhuli 2x bonus banner was NOT showing on initial load (saw 'Next bonus: Brahma Muhurta 04:00 · Godhuli 16:30' and 'Feed (1x Punya)') — verify the IST time window with /api/me bonus field before assuming 2-punya-per-feed; may need 2 feeds to cross 10 if bonus is inactive at retest time.",
+  "rca_of_issue": "RCA: The iteration-6 commit applied the celebration modal + seen_milestones logic in index.tsx but forgot to add the `import { storage } from '../src/utils/storage'` line. Separately, on share.tsx, the StyleSheet was edited (added captionHintLabel, removed copy-related styles) but the corresponding JSX block that referenced those styles + a copyCaption handler was never deleted. Both are classic 'partial refactor' regressions catchable by `tsc --noEmit` or `eslint --no-unused-vars`. Reproduction: open https://tap-donate.preview.emergentagent.com (home) → red Expo error 'storage is not defined' at index.tsx:159. Open /share → red Expo error 'copyCaption is not defined' at share.tsx:241. Mitigation: see action_items 1 and 2; both are isolated, ~5–10 line edits."
+}

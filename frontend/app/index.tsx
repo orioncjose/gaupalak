@@ -102,6 +102,8 @@ export default function Home() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [nameModal, setNameModal] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  const [celebMilestone, setCelebMilestone] = useState<Milestone | null>(null);
+  const [seenMilestones, setSeenMilestones] = useState<Set<number> | null>(null);
 
   // ----- feeding animation values (cow itself is a GIF, so no idle transform) -----
   const showEating = useSharedValue(0);
@@ -148,6 +150,57 @@ export default function Home() {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
+
+  // ----- milestone celebration tracking -----
+  useEffect(() => {
+    // Load seen-milestones set from storage on mount.
+    let cancelled = false;
+    (async () => {
+      const raw = await storage.getItem("seen_milestones_v1", "");
+      if (cancelled) return;
+      const set = new Set<number>(
+        (raw ?? "")
+          .toString()
+          .split(",")
+          .filter(Boolean)
+          .map((s) => parseInt(s, 10))
+          .filter((n) => !Number.isNaN(n)),
+      );
+      setSeenMilestones(set);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // First load: seed seen-milestones with whatever is already unlocked so we
+  // don't celebrate retroactively. Runs once when both me and the seen-set are ready.
+  useEffect(() => {
+    if (!me || !seenMilestones) return;
+    if (seenMilestones.size > 0) return;
+    const alreadyUnlocked = me.milestones.filter((m) => m.unlocked).map((m) => m.threshold);
+    if (alreadyUnlocked.length === 0) return;
+    const next = new Set(alreadyUnlocked);
+    setSeenMilestones(next);
+    storage.setItem("seen_milestones_v1", alreadyUnlocked.join(","));
+  }, [me, seenMilestones]);
+
+  // Detect a newly unlocked milestone after every me update.
+  useEffect(() => {
+    if (!me || !seenMilestones) return;
+    const newlyUnlocked = me.milestones.find(
+      (m) => m.unlocked && !seenMilestones.has(m.threshold),
+    );
+    if (!newlyUnlocked) return;
+    const next = new Set(seenMilestones);
+    next.add(newlyUnlocked.threshold);
+    setSeenMilestones(next);
+    storage.setItem("seen_milestones_v1", Array.from(next).join(","));
+    setCelebMilestone(newlyUnlocked);
+    try {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {}
+  }, [me, seenMilestones]);
 
   useFocusEffect(
     useCallback(() => {
@@ -548,6 +601,16 @@ export default function Home() {
         )}
       </View>
 
+      {/* Milestone celebration modal */}
+      <CelebrationModal
+        milestone={celebMilestone}
+        onClose={() => setCelebMilestone(null)}
+        onShare={() => {
+          setCelebMilestone(null);
+          router.push("/share");
+        }}
+      />
+
       {/* Name modal */}
       <Modal
         visible={nameModal}
@@ -622,6 +685,244 @@ function Petal({
     </Animated.View>
   );
 }
+
+// ---- Celebration modal -----------------------------------------------------
+const CELEB_CONFETTI = Array.from({ length: 28 }, (_, i) => ({
+  left: ((i * 100) / 28 + (i % 3) * 4) % 100,
+  size: 6 + (i % 4) * 3,
+  color: ["#FF9933", "#D4AF37", "#E25A1C", "#FFD46B", "#FF7A1F", "#B33A3A"][i % 6],
+  delay: (i % 8) * 80,
+  spin: i % 2 === 0 ? 1 : -1,
+}));
+
+function CelebrationModal({
+  milestone,
+  onClose,
+  onShare,
+}: {
+  milestone: Milestone | null;
+  onClose: () => void;
+  onShare: () => void;
+}) {
+  const visible = milestone !== null;
+  const progress = useSharedValue(0);
+  const ring = useSharedValue(0);
+
+  useEffect(() => {
+    if (visible) {
+      progress.value = 0;
+      ring.value = 0;
+      progress.value = withTiming(1, { duration: 3200, easing: Easing.linear });
+      ring.value = withRepeat(
+        withSequence(
+          withTiming(1.05, { duration: 700, easing: Easing.inOut(Easing.quad) }),
+          withTiming(1.0, { duration: 700, easing: Easing.inOut(Easing.quad) }),
+        ),
+        -1,
+        false,
+      );
+    } else {
+      progress.value = 0;
+    }
+  }, [visible]);
+
+  const ringStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: ring.value }],
+  }));
+
+  if (!milestone) return null;
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={celebStyles.root}>
+        <View style={celebStyles.backdrop} />
+
+        {/* Confetti layer */}
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {CELEB_CONFETTI.map((c, i) => (
+            <Confetti key={i} cfg={c} progress={progress} />
+          ))}
+        </View>
+
+        <View style={celebStyles.card}>
+          <Text style={celebStyles.smallLabel}>MILESTONE UNLOCKED</Text>
+          <Text style={celebStyles.title}>✨ {milestone.title} ✨</Text>
+
+          <View style={celebStyles.iconWrap}>
+            <Animated.View style={[celebStyles.iconRing, ringStyle]} />
+            <View style={celebStyles.iconCircle}>
+              <Ionicons name={milestone.icon as any} size={42} color="#FFFFFF" />
+            </View>
+          </View>
+
+          <View style={celebStyles.pill}>
+            <Ionicons name="flower" size={14} color="#FFFFFF" />
+            <Text style={celebStyles.pillText}>{milestone.threshold} Punya</Text>
+          </View>
+
+          <Text style={celebStyles.body}>
+            You have offered enough seva to reach the{" "}
+            <Text style={celebStyles.bodyStrong}>{milestone.title}</Text> milestone.
+            May Gau Mata bless you.
+          </Text>
+
+          <TouchableOpacity
+            testID="celeb-share-btn"
+            style={celebStyles.shareBtn}
+            onPress={onShare}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+            <Text style={celebStyles.shareBtnText}>Share my Punya</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="celeb-close-btn"
+            style={celebStyles.closeBtn}
+            onPress={onClose}
+            activeOpacity={0.7}
+          >
+            <Text style={celebStyles.closeBtnText}>Continue</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function Confetti({
+  cfg,
+  progress,
+}: {
+  cfg: { left: number; size: number; color: string; delay: number; spin: number };
+  progress: Animated.SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const local = Math.max(0, Math.min(1, progress.value * 1.3 - cfg.delay / 3200));
+    const y = interpolate(local, [0, 1], [-60, 700]);
+    const opacity = local === 0 ? 0 : interpolate(local, [0, 0.08, 0.85, 1], [0, 1, 1, 0]);
+    const rot = local * 720 * cfg.spin;
+    const x = Math.sin(local * Math.PI * 2 + cfg.delay) * 14;
+    return {
+      opacity,
+      transform: [{ translateY: y }, { translateX: x }, { rotate: `${rot}deg` }],
+    };
+  });
+  return (
+    <Animated.View
+      style={[
+        {
+          position: "absolute",
+          top: 0,
+          left: `${cfg.left}%`,
+          width: cfg.size,
+          height: cfg.size * 0.4,
+          backgroundColor: cfg.color,
+          borderRadius: 2,
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+const celebStyles = StyleSheet.create({
+  root: { flex: 1, justifyContent: "center", alignItems: "center" },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(40,20,0,0.65)" },
+  card: {
+    width: "86%",
+    backgroundColor: "#FFF8F0",
+    borderRadius: 24,
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    borderWidth: 2,
+    borderColor: "#D4AF37",
+    shadowColor: "#FF9933",
+    shadowOpacity: 0.4,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+  },
+  smallLabel: {
+    fontSize: 10,
+    letterSpacing: 3,
+    color: "#CC7A29",
+    fontWeight: "800",
+  },
+  title: {
+    marginTop: 6,
+    fontSize: 22,
+    fontWeight: "900",
+    color: "#7A4A1E",
+    textAlign: "center",
+  },
+  iconWrap: {
+    marginTop: 16,
+    width: 110,
+    height: 110,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconRing: {
+    position: "absolute",
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    borderWidth: 3,
+    borderColor: "rgba(212,175,55,0.6)",
+  },
+  iconCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: "#FF9933",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#FF9933",
+    shadowOpacity: 0.6,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  pill: {
+    marginTop: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FF9933",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  pillText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  body: {
+    marginTop: 14,
+    color: "#7A4A1E",
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    paddingHorizontal: 6,
+  },
+  bodyStrong: { fontWeight: "800", color: "#CC7A29" },
+  shareBtn: {
+    marginTop: 20,
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#25D366",
+    paddingVertical: 14,
+    borderRadius: 9999,
+  },
+  shareBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
+  closeBtn: {
+    marginTop: 10,
+    paddingVertical: 10,
+  },
+  closeBtnText: { color: "#A26A2E", fontWeight: "700", fontSize: 13 },
+});
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#FFF8F0" },

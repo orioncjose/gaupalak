@@ -108,25 +108,16 @@ export default function ShareScreen() {
       }
       await Sharing.shareAsync(uri, {
         mimeType: "image/png",
-        dialogTitle: "Share your Punya",
+        dialogTitle: caption,
         UTI: "public.png",
       });
-      setStatus("Caption copied to clipboard — paste it in WhatsApp if needed.");
+      setStatus("Shared! The caption is also copied to your clipboard.");
     } catch (e: any) {
       setStatus(`Share failed: ${e?.message ?? e}`);
     } finally {
       setBusy(false);
     }
   }, [busy, me, caption]);
-
-  const copyCaption = useCallback(async () => {
-    try {
-      await Clipboard.setStringAsync(caption);
-      setStatus("Caption copied to clipboard.");
-    } catch {
-      setStatus("Could not copy caption.");
-    }
-  }, [caption]);
 
   return (
     <View style={styles.root}>
@@ -259,11 +250,6 @@ export default function ShareScreen() {
             <Text style={styles.statusText}>{status}</Text>
           </View>
         ) : null}
-
-        <Text style={styles.hintText}>
-          Tip on Android: WhatsApp will share the image. The caption is copied to
-          your clipboard so you can paste it before sending.
-        </Text>
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}>
@@ -482,41 +468,20 @@ const styles = StyleSheet.create({
   secondaryBtnText: { color: "#7A4A1E", fontWeight: "700", fontSize: 12 },
 
   captionBox: {
-    marginTop: 20,
+    marginTop: 18,
     width: "100%",
-    backgroundColor: "rgba(255,255,255,0.7)",
-    borderRadius: 14,
+    backgroundColor: "rgba(255,255,255,0.55)",
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: "#F0E0B8",
-    padding: 14,
+    padding: 12,
   },
-  captionLabel: {
-    fontSize: 10,
+  captionHintLabel: {
     color: "#A26A2E",
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
-    fontWeight: "700",
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: "left",
   },
-  captionText: {
-    color: "#7A4A1E",
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 6,
-  },
-  copyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    alignSelf: "flex-start",
-    marginTop: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: "#FFF8F0",
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: "#E8C97A",
-  },
-  copyBtnText: { color: "#7A4A1E", fontSize: 11, fontWeight: "700" },
 
   statusBanner: {
     marginTop: 14,
@@ -528,15 +493,6 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   statusText: { color: "#2E7D32", textAlign: "center", fontSize: 12 },
-
-  hintText: {
-    marginTop: 16,
-    color: "#A26A2E",
-    fontSize: 11,
-    textAlign: "center",
-    fontStyle: "italic",
-    paddingHorizontal: 8,
-  },
 
   bottomBar: {
     position: "absolute",
