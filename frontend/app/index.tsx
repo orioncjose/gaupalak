@@ -1,11 +1,20 @@
 /**
- * Gau Sevak — Home screen.
+ * Gau Sevak — Home (Iter 7).
  *
- * - Animated cow GIFs (idle + eating) rendered via expo-image
- * - Time-aware bonus (Brahma Muhurta 04:00–06:00, Godhuli 16:30–19:30, both 2x)
- * - Tagline, milestone badges (10/50/100 Punya), daily darshan streak
- * - Scrollable leaderboard with optional self-name
- * - Razorpay wallet recharge (MOCK in dev)
+ * Layout (top → bottom):
+ *   • Title + wallet badge + mute toggle
+ *   • Active-window banner ("Brahma Muhurta: 6am to 9am" / "Godhuli: 4:30pm to 7:30pm")
+ *   • Streak chip
+ *   • Cow stage — cow_resting.gif when feeding is closed, cow_idle.gif during a window,
+ *     cow_eating.gif overlay during feed animation
+ *   • Tagline
+ *   • Amount selector (₹10 / ₹50 / ₹100, default ₹10)
+ *   • Feed button (disabled outside windows or after already feeding in current window)
+ *   • Stats row (Punya / Donated)
+ *   • Milestones row
+ *   • Name CTA / edit
+ *   • Share-your-Punya CTA
+ *   • Leaderboard
  */
 import { useEffect, useState, useCallback } from "react";
 import {
@@ -45,6 +54,7 @@ import { storage } from "../src/utils/storage";
 
 const COW_IDLE = require("../assets/images/cow_idle.gif");
 const COW_EATING = require("../assets/images/cow_eating.gif");
+const COW_RESTING = require("../assets/images/cow_resting.gif");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 
@@ -60,28 +70,38 @@ const PETAL_POSITIONS = Array.from({ length: PETAL_COUNT }, (_, i) => ({
   spin: i % 2 === 0 ? 1 : -1,
 }));
 
+const AMOUNT_CHOICES = [10, 50, 100] as const;
+
 type Bonus = {
   name: string | null;
   multiplier: number;
+  start_str: string | null;
+  end_str: string | null;
   ends_at: string | null;
 };
 
-type Milestone = {
-  threshold: number;
-  title: string;
-  icon: string;
-  unlocked: boolean;
+type FeedStatus = {
+  can_feed: boolean;
+  reason: string | null;
+  active_window: string | null;
+  next_window_name: string | null;
+  next_window_start: string | null;
+  next_window_today: boolean | null;
 };
+
+type Milestone = { threshold: number; title: string; icon: string; unlocked: boolean };
 
 type Me = {
   user_id: string;
   name: string;
+  raw_name: string;
   wallet_balance: number;
   total_donated: number;
   feed_count: number;
   punya: number;
   streak_days: number;
   bonus: Bonus;
+  feed_status: FeedStatus;
   milestones: Milestone[];
 };
 
@@ -104,16 +124,17 @@ export default function Home() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [nameModal, setNameModal] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  const [amount, setAmount] = useState<number>(10);
   const [celebMilestone, setCelebMilestone] = useState<Milestone | null>(null);
   const [seenMilestones, setSeenMilestones] = useState<Set<number> | null>(null);
 
-  // ----- feeding animation values (cow itself is a GIF, so no idle transform) -----
+  // Feed-animation values
   const showEating = useSharedValue(0);
   const divineRot = useSharedValue(0);
   const divineOpacity = useSharedValue(0);
   const petalsActive = useSharedValue(0);
 
-  // ----- audio -----
+  // Audio
   const flute = useAudioPlayer(FLUTE_URL);
   const bell = useAudioPlayer(COWBELL_URL);
   const templeBell = useAudioPlayer(TEMPLE_BELL_URL);
@@ -135,7 +156,6 @@ export default function Home() {
     if (flute) flute.volume = muted ? 0 : 0.35;
   }, [muted, flute]);
 
-  // ----- data -----
   const fetchAll = useCallback(async () => {
     try {
       const [meRes, lbRes] = await Promise.all([
@@ -153,9 +173,14 @@ export default function Home() {
     fetchAll();
   }, [fetchAll]);
 
-  // ----- milestone celebration tracking -----
+  useFocusEffect(
+    useCallback(() => {
+      fetchAll();
+    }, [fetchAll]),
+  );
+
+  // Load + seed seen-milestones, then watch for new unlocks (combined to avoid race).
   useEffect(() => {
-    // Load seen-milestones set from storage on mount.
     let cancelled = false;
     (async () => {
       const raw = await storage.getItem("seen_milestones_v1", "");
@@ -175,55 +200,42 @@ export default function Home() {
     };
   }, []);
 
-  // First load: seed seen-milestones with whatever is already unlocked so we
-  // don't celebrate retroactively. Runs once when both me and the seen-set are ready.
   useEffect(() => {
     if (!me || !seenMilestones) return;
-    if (seenMilestones.size > 0) return;
-    const alreadyUnlocked = me.milestones.filter((m) => m.unlocked).map((m) => m.threshold);
-    if (alreadyUnlocked.length === 0) return;
-    const next = new Set(alreadyUnlocked);
-    setSeenMilestones(next);
-    storage.setItem("seen_milestones_v1", alreadyUnlocked.join(","));
-  }, [me, seenMilestones]);
+    const unlocked = me.milestones.filter((m) => m.unlocked).map((m) => m.threshold);
+    if (unlocked.length === 0) return;
 
-  // Detect a newly unlocked milestone after every me update.
-  useEffect(() => {
-    if (!me || !seenMilestones) return;
-    const newlyUnlocked = me.milestones.find(
-      (m) => m.unlocked && !seenMilestones.has(m.threshold),
-    );
-    if (!newlyUnlocked) return;
+    // First-time seed: nothing seen yet. Mark all currently-unlocked as seen — no celebration.
+    if (seenMilestones.size === 0) {
+      const next = new Set(unlocked);
+      setSeenMilestones(next);
+      storage.setItem("seen_milestones_v1", unlocked.join(","));
+      return;
+    }
+
+    // Detect newly unlocked.
+    const newOne = me.milestones.find((m) => m.unlocked && !seenMilestones.has(m.threshold));
+    if (!newOne) return;
     const next = new Set(seenMilestones);
-    next.add(newlyUnlocked.threshold);
+    next.add(newOne.threshold);
     setSeenMilestones(next);
     storage.setItem("seen_milestones_v1", Array.from(next).join(","));
-    setCelebMilestone(newlyUnlocked);
+    setCelebMilestone(newOne);
     try {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {}
   }, [me, seenMilestones]);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchAll();
-    }, [fetchAll]),
-  );
-
-  // ----- feeding flow -----
   const runFeedAnimation = useCallback(() => {
     showEating.value = withTiming(1, { duration: 400 });
-
     divineOpacity.value = withSequence(
       withTiming(1, { duration: 350 }),
       withDelay(2400, withTiming(0, { duration: 700 })),
     );
     divineRot.value = 0;
     divineRot.value = withTiming(1, { duration: 3000, easing: Easing.linear });
-
     petalsActive.value = 0;
     petalsActive.value = withTiming(1, { duration: 3000, easing: Easing.linear });
-
     setTimeout(() => {
       showEating.value = withTiming(0, { duration: 500 });
       runOnJS(setFeeding)(false);
@@ -232,8 +244,12 @@ export default function Home() {
 
   const handleFeed = async () => {
     if (feeding || !me) return;
-    if (me.wallet_balance < 10) {
-      setErrorBanner("Not enough balance. Please recharge your wallet.");
+    if (!me.feed_status.can_feed) {
+      setErrorBanner(me.feed_status.reason || "Feeding is closed right now.");
+      return;
+    }
+    if (me.wallet_balance < amount) {
+      setErrorBanner(`Not enough balance for ₹${amount}. Please recharge.`);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       return;
     }
@@ -256,8 +272,15 @@ export default function Home() {
       } catch {}
       runFeedAnimation();
 
-      const r = await fetch(`${BACKEND_URL}/api/feed`, { method: "POST" });
-      if (!r.ok) throw new Error(await r.text());
+      const r = await fetch(`${BACKEND_URL}/api/feed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        throw new Error(txt || `status ${r.status}`);
+      }
       const updated = (await r.json()) as Me;
       setMe(updated);
       setTimeout(() => {
@@ -266,15 +289,14 @@ export default function Home() {
           .then(setLeaderboard)
           .catch(() => {});
       }, 1500);
-    } catch {
-      setErrorBanner("Feed failed. Please try again.");
+    } catch (e: any) {
+      setErrorBanner(e?.message ?? "Feed failed. Please try again.");
       setFeeding(false);
     }
   };
 
-  // ----- name submit -----
   const openNameModal = () => {
-    setNameDraft(me?.name ?? "");
+    setNameDraft(me?.raw_name ?? "");
     setNameModal(true);
   };
 
@@ -300,7 +322,7 @@ export default function Home() {
     }
   };
 
-  // ----- animated styles -----
+  // Animated styles
   const idleStyle = useAnimatedStyle(() => ({ opacity: 1 - showEating.value }));
   const eatStyle = useAnimatedStyle(() => ({ opacity: showEating.value }));
   const divineStyle = useAnimatedStyle(() => ({
@@ -308,11 +330,21 @@ export default function Home() {
     transform: [{ rotate: `${divineRot.value * 360}deg` }],
   }));
 
-  const lowBalance = (me?.wallet_balance ?? 0) < 10;
-  const showSetName = !me?.name;
-  const multiplier = me?.bonus?.multiplier ?? 1;
   const bonusName = me?.bonus?.name ?? null;
-  const bonusEndsAt = me?.bonus?.ends_at ?? null;
+  const bonusStart = me?.bonus?.start_str ?? null;
+  const bonusEnd = me?.bonus?.end_str ?? null;
+  const canFeed = !!me?.feed_status?.can_feed;
+  const showResting = !canFeed && !feeding;
+  const showSetName = !me?.raw_name;
+
+  const feedBtnDisabled = feeding || !canFeed;
+  const feedBtnLabel = feeding
+    ? ""
+    : canFeed
+      ? `Feed (₹${amount})`
+      : me?.feed_status?.reason
+        ? "Feeding closed"
+        : "Feeding closed";
 
   return (
     <View style={styles.root}>
@@ -353,11 +385,21 @@ export default function Home() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.tagline} testID="tagline">
-          We partner with Gaushalas across India. Every offering on the app helps feed and care for real cows.
-        </Text>
+        {/* Active-window banner (only when in window) */}
+        {bonusName ? (
+          <View style={styles.windowBanner} testID="window-banner">
+            <Ionicons
+              name={bonusName === "Godhuli" ? "moon" : "sunny"}
+              size={16}
+              color="#7A4A1E"
+            />
+            <Text style={styles.windowText}>
+              <Text style={styles.windowStrong}>{bonusName}:</Text>{" "}
+              {bonusStart} to {bonusEnd}
+            </Text>
+          </View>
+        ) : null}
 
-        {/* Streak chip */}
         <View style={styles.streakWrap}>
           <View style={styles.streakChip} testID="streak-chip">
             <Ionicons name="flame" size={14} color="#E25A1C" />
@@ -369,7 +411,7 @@ export default function Home() {
       </SafeAreaView>
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 200 }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Cow stage */}
@@ -390,20 +432,18 @@ export default function Home() {
           </Animated.View>
 
           <View style={styles.cowWrap}>
-            <Animated.View style={[StyleSheet.absoluteFill, idleStyle]}>
-              <ExpoImage
-                source={COW_IDLE}
-                style={styles.cowImg}
-                contentFit="contain"
-              />
-            </Animated.View>
-            <Animated.View style={[StyleSheet.absoluteFill, eatStyle]}>
-              <ExpoImage
-                source={COW_EATING}
-                style={styles.cowImg}
-                contentFit="contain"
-              />
-            </Animated.View>
+            {showResting ? (
+              <ExpoImage source={COW_RESTING} style={styles.cowImg} contentFit="contain" />
+            ) : (
+              <>
+                <Animated.View style={[StyleSheet.absoluteFill, idleStyle]}>
+                  <ExpoImage source={COW_IDLE} style={styles.cowImg} contentFit="contain" />
+                </Animated.View>
+                <Animated.View style={[StyleSheet.absoluteFill, eatStyle]}>
+                  <ExpoImage source={COW_EATING} style={styles.cowImg} contentFit="contain" />
+                </Animated.View>
+              </>
+            )}
           </View>
 
           <View style={styles.petalLayer} pointerEvents="none">
@@ -413,29 +453,64 @@ export default function Home() {
           </View>
         </View>
 
-        {/* Bonus banner (time-aware) */}
-        {bonusName ? (
-          <View style={styles.bonusBanner} testID="bonus-banner">
-            <Ionicons
-              name={bonusName === "Godhuli" ? "moon" : "sunny"}
-              size={18}
-              color="#7A4A1E"
-            />
-            <Text style={styles.bonusText}>
-              {bonusName} Bonus! <Text style={styles.bonusStrong}>{multiplier}X Punya</Text>
-              {bonusEndsAt ? (
-                <Text style={styles.bonusUntil}>  ·  ends {bonusEndsAt}</Text>
-              ) : null}
-            </Text>
+        {/* Tagline */}
+        <Text style={styles.tagline} testID="tagline">
+          We partner with Gaushalas across India. Every offering on the app helps feed and care for real cows.
+        </Text>
+
+        {/* Feeding-closed reason (visible when can't feed) */}
+        {!canFeed && me?.feed_status?.reason ? (
+          <Text style={styles.closedReason} testID="feed-closed-reason">
+            {me.feed_status.reason}
+          </Text>
+        ) : null}
+
+        {/* Amount selector */}
+        <View style={styles.amountWrap}>
+          <Text style={styles.amountLabel}>Choose your offering</Text>
+          <View style={styles.amountTrack} testID="amount-selector">
+            {AMOUNT_CHOICES.map((a) => {
+              const active = a === amount;
+              return (
+                <TouchableOpacity
+                  key={a}
+                  testID={`amount-${a}`}
+                  onPress={() => setAmount(a)}
+                  style={[styles.amountPill, active && styles.amountPillActive]}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.amountText, active && styles.amountTextActive]}>
+                    ₹{a}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        ) : (
-          <View style={[styles.bonusBanner, styles.bonusBannerMuted]} testID="bonus-banner">
-            <Ionicons name="time-outline" size={16} color="#A26A2E" />
-            <Text style={styles.bonusTextMuted}>
-              Next bonus: Brahma Muhurta 04:00 · Godhuli 16:30
-            </Text>
-          </View>
-        )}
+        </View>
+
+        {/* Feed button */}
+        <View style={styles.feedBtnWrap}>
+          <TouchableOpacity
+            testID="feed-cow-button"
+            style={[styles.feedBtn, feedBtnDisabled && styles.feedBtnDisabled]}
+            disabled={feedBtnDisabled}
+            onPress={handleFeed}
+            activeOpacity={0.85}
+          >
+            {feeding ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Ionicons
+                  name={canFeed ? "leaf" : "lock-closed"}
+                  size={20}
+                  color="#FFFFFF"
+                />
+                <Text style={styles.feedText}>{feedBtnLabel}</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
 
         {/* Stats */}
         <View style={styles.statsRow}>
@@ -449,7 +524,7 @@ export default function Home() {
           </View>
         </View>
 
-        {/* Milestone badges */}
+        {/* Milestones */}
         <View style={styles.badgesHeader}>
           <Ionicons name="ribbon" size={16} color="#D4AF37" />
           <Text style={styles.badgesHeaderText}>Milestones</Text>
@@ -481,7 +556,7 @@ export default function Home() {
           ))}
         </View>
 
-        {/* Name CTA */}
+        {/* Name CTA / edit */}
         {showSetName ? (
           <TouchableOpacity
             testID="set-name-cta"
@@ -489,7 +564,7 @@ export default function Home() {
             onPress={openNameModal}
           >
             <Ionicons name="person-add" size={18} color="#7A4A1E" />
-            <Text style={styles.nameCtaText}>Add your name to the leaderboard</Text>
+            <Text style={styles.nameCtaText}>Enter your name for the leaderboard</Text>
             <Ionicons name="chevron-forward" size={18} color="#7A4A1E" />
           </TouchableOpacity>
         ) : (
@@ -506,7 +581,7 @@ export default function Home() {
           </TouchableOpacity>
         )}
 
-        {/* Share Punya card */}
+        {/* Share Punya CTA */}
         <TouchableOpacity
           testID="share-punya-cta"
           style={styles.shareCta}
@@ -563,47 +638,14 @@ export default function Home() {
       {errorBanner ? (
         <Pressable
           testID="error-banner"
-          style={[styles.errorBanner, { bottom: insets.bottom + 120 }]}
+          style={[styles.errorBanner, { bottom: insets.bottom + 16 }]}
           onPress={() => setErrorBanner(null)}
         >
           <Text style={styles.errorText}>{errorBanner}</Text>
         </Pressable>
       ) : null}
 
-      {/* Bottom action */}
-      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}>
-        {lowBalance ? (
-          <TouchableOpacity
-            testID="recharge-cta"
-            style={styles.rechargeCta}
-            onPress={() => router.push("/wallet")}
-          >
-            <Ionicons name="add-circle" size={22} color="#FFFFFF" />
-            <Text style={styles.feedText}>Recharge Wallet</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            testID="feed-cow-button"
-            style={[styles.feedBtn, feeding && styles.feedBtnBusy]}
-            disabled={feeding}
-            onPress={handleFeed}
-            activeOpacity={0.85}
-          >
-            {feeding ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <>
-                <Ionicons name="leaf" size={20} color="#FFFFFF" />
-                <Text style={styles.feedText}>
-                  Feed ({multiplier}x Punya) · ₹10
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Milestone celebration modal */}
+      {/* Milestone celebration */}
       <CelebrationModal
         milestone={celebMilestone}
         onClose={() => setCelebMilestone(null)}
@@ -628,7 +670,7 @@ export default function Home() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Your name on the leaderboard</Text>
             <Text style={styles.modalSub}>
-              This will be shown publicly to other sevaks.
+              We&apos;ll display it as “Gau Sevak {nameDraft.trim() || "<your name>"}”.
             </Text>
             <TextInput
               testID="name-input"
@@ -688,7 +730,6 @@ function Petal({
   );
 }
 
-// ---- Celebration modal -----------------------------------------------------
 const CELEB_CONFETTI = Array.from({ length: 28 }, (_, i) => ({
   left: ((i * 100) / 28 + (i % 3) * 4) % 100,
   size: 6 + (i % 4) * 3,
@@ -726,7 +767,7 @@ function CelebrationModal({
     } else {
       progress.value = 0;
     }
-  }, [visible]);
+  }, [visible, progress, ring]);
 
   const ringStyle = useAnimatedStyle(() => ({
     transform: [{ scale: ring.value }],
@@ -738,36 +779,29 @@ function CelebrationModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={celebStyles.root}>
         <View style={celebStyles.backdrop} />
-
-        {/* Confetti layer */}
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           {CELEB_CONFETTI.map((c, i) => (
             <Confetti key={i} cfg={c} progress={progress} />
           ))}
         </View>
-
         <View style={celebStyles.card}>
           <Text style={celebStyles.smallLabel}>MILESTONE UNLOCKED</Text>
           <Text style={celebStyles.title}>✨ {milestone.title} ✨</Text>
-
           <View style={celebStyles.iconWrap}>
             <Animated.View style={[celebStyles.iconRing, ringStyle]} />
             <View style={celebStyles.iconCircle}>
               <Ionicons name={milestone.icon as any} size={42} color="#FFFFFF" />
             </View>
           </View>
-
           <View style={celebStyles.pill}>
             <Ionicons name="flower" size={14} color="#FFFFFF" />
             <Text style={celebStyles.pillText}>{milestone.threshold} Punya</Text>
           </View>
-
           <Text style={celebStyles.body}>
             You have offered enough seva to reach the{" "}
             <Text style={celebStyles.bodyStrong}>{milestone.title}</Text> milestone.
             May Gau Mata bless you.
           </Text>
-
           <TouchableOpacity
             testID="celeb-share-btn"
             style={celebStyles.shareBtn}
@@ -777,7 +811,6 @@ function CelebrationModal({
             <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
             <Text style={celebStyles.shareBtnText}>Share my Punya</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             testID="celeb-close-btn"
             style={celebStyles.closeBtn}
@@ -828,107 +861,8 @@ function Confetti({
   );
 }
 
-const celebStyles = StyleSheet.create({
-  root: { flex: 1, justifyContent: "center", alignItems: "center" },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(40,20,0,0.65)" },
-  card: {
-    width: "86%",
-    backgroundColor: "#FFF8F0",
-    borderRadius: 24,
-    paddingVertical: 24,
-    paddingHorizontal: 20,
-    alignItems: "center",
-    borderWidth: 2,
-    borderColor: "#D4AF37",
-    shadowColor: "#FF9933",
-    shadowOpacity: 0.4,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
-  },
-  smallLabel: {
-    fontSize: 10,
-    letterSpacing: 3,
-    color: "#CC7A29",
-    fontWeight: "800",
-  },
-  title: {
-    marginTop: 6,
-    fontSize: 22,
-    fontWeight: "900",
-    color: "#7A4A1E",
-    textAlign: "center",
-  },
-  iconWrap: {
-    marginTop: 16,
-    width: 110,
-    height: 110,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconRing: {
-    position: "absolute",
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    borderWidth: 3,
-    borderColor: "rgba(212,175,55,0.6)",
-  },
-  iconCircle: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: "#FF9933",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#FF9933",
-    shadowOpacity: 0.6,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  pill: {
-    marginTop: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#FF9933",
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 9999,
-  },
-  pillText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
-  body: {
-    marginTop: 14,
-    color: "#7A4A1E",
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-    paddingHorizontal: 6,
-  },
-  bodyStrong: { fontWeight: "800", color: "#CC7A29" },
-  shareBtn: {
-    marginTop: 20,
-    width: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#25D366",
-    paddingVertical: 14,
-    borderRadius: 9999,
-  },
-  shareBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
-  closeBtn: {
-    marginTop: 10,
-    paddingVertical: 10,
-  },
-  closeBtnText: { color: "#A26A2E", fontWeight: "700", fontSize: 13 },
-});
-
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#FFF8F0" },
-
   topSafe: { zIndex: 5 },
   topBar: {
     flexDirection: "row",
@@ -949,12 +883,7 @@ const styles = StyleSheet.create({
     borderColor: "#E8C97A",
   },
   titleWrap: { alignItems: "center" },
-  titleHindi: {
-    fontSize: 22,
-    color: "#7A4A1E",
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
+  titleHindi: { fontSize: 22, color: "#7A4A1E", fontWeight: "700", letterSpacing: 0.5 },
   titleEnglish: {
     fontSize: 10,
     color: "#A26A2E",
@@ -975,18 +904,24 @@ const styles = StyleSheet.create({
   },
   walletText: { color: "#7A4A1E", fontWeight: "700", fontSize: 14 },
 
-  tagline: {
-    color: "#7A4A1E",
-    fontSize: 12,
-    lineHeight: 16,
-    textAlign: "center",
-    paddingHorizontal: 24,
-    paddingTop: 6,
-    paddingBottom: 4,
-    fontStyle: "italic",
+  windowBanner: {
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 18,
+    backgroundColor: "#FFF0DA",
+    borderColor: "#D4AF37",
+    borderWidth: 1,
+    borderRadius: 9999,
+    marginTop: 4,
+    marginBottom: 4,
   },
+  windowText: { color: "#7A4A1E", fontSize: 13 },
+  windowStrong: { fontWeight: "800", color: "#CC7A29" },
 
-  streakWrap: { alignItems: "center", paddingBottom: 4 },
+  streakWrap: { alignItems: "center", paddingTop: 2, paddingBottom: 4 },
   streakChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -1000,7 +935,7 @@ const styles = StyleSheet.create({
   },
   streakText: { color: "#7A4A1E", fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
 
-  scroll: { paddingBottom: 200 },
+  scroll: { paddingBottom: 32 },
 
   stage: {
     height: 320,
@@ -1008,7 +943,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 16,
     marginTop: 4,
-    marginBottom: 4,
   },
   haloRing: {
     position: "absolute",
@@ -1041,12 +975,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  divineGradient: {
-    position: "absolute",
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-  },
+  divineGradient: { position: "absolute", width: 320, height: 320, borderRadius: 160 },
   divineRay1: {
     position: "absolute",
     width: 3,
@@ -1071,28 +1000,70 @@ const styles = StyleSheet.create({
   petalLayer: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
   petal: { position: "absolute", top: 0 },
 
-  bonusBanner: {
+  tagline: {
+    color: "#7A4A1E",
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: "center",
+    paddingHorizontal: 24,
+    marginTop: 4,
+    fontStyle: "italic",
+  },
+  closedReason: {
+    marginTop: 8,
+    color: "#A26A2E",
+    fontSize: 12,
+    textAlign: "center",
+    paddingHorizontal: 24,
+  },
+
+  amountWrap: {
+    marginTop: 18,
+    paddingHorizontal: 24,
+    alignItems: "center",
+  },
+  amountLabel: {
+    fontSize: 11,
+    color: "#A26A2E",
+    letterSpacing: 1.5,
+    textTransform: "uppercase",
+    fontWeight: "700",
+    marginBottom: 8,
+  },
+  amountTrack: {
+    flexDirection: "row",
+    width: "100%",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 9999,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: "#E8C97A",
+  },
+  amountPill: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: "center",
+    borderRadius: 9999,
+  },
+  amountPillActive: {
+    backgroundColor: "#FF9933",
+  },
+  amountText: { color: "#7A4A1E", fontWeight: "700", fontSize: 15 },
+  amountTextActive: { color: "#FFFFFF", fontWeight: "800" },
+
+  feedBtnWrap: { paddingHorizontal: 24, marginTop: 12 },
+  feedBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    alignSelf: "center",
-    backgroundColor: "#FFF0DA",
-    borderColor: "#D4AF37",
-    borderWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
+    gap: 10,
+    backgroundColor: "#4CAF50",
+    paddingVertical: 16,
     borderRadius: 9999,
-    marginTop: 4,
+    elevation: 4,
   },
-  bonusBannerMuted: {
-    backgroundColor: "rgba(255,255,255,0.5)",
-    borderColor: "#F0E0B8",
-  },
-  bonusText: { color: "#7A4A1E", fontSize: 13, fontWeight: "600" },
-  bonusStrong: { color: "#CC7A29", fontWeight: "800" },
-  bonusUntil: { color: "#A26A2E", fontWeight: "500", fontSize: 11 },
-  bonusTextMuted: { color: "#A26A2E", fontSize: 12 },
+  feedBtnDisabled: { backgroundColor: "#B9B9B9", elevation: 0 },
+  feedText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", letterSpacing: 0.8 },
 
   statsRow: {
     flexDirection: "row",
@@ -1133,11 +1104,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
     textTransform: "uppercase",
   },
-  badgesRow: {
-    flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 16,
-  },
+  badgesRow: { flexDirection: "row", gap: 10, paddingHorizontal: 16 },
   badgeCard: {
     flex: 1,
     backgroundColor: "#FFFFFF",
@@ -1160,12 +1127,7 @@ const styles = StyleSheet.create({
   },
   badgeIconUnlocked: { backgroundColor: "#FF9933" },
   badgeIconLocked: { backgroundColor: "#F0E0B8" },
-  badgeTitle: {
-    color: "#7A4A1E",
-    fontSize: 11,
-    fontWeight: "800",
-    textAlign: "center",
-  },
+  badgeTitle: { color: "#7A4A1E", fontSize: 11, fontWeight: "800", textAlign: "center" },
   badgeTitleLocked: { color: "#A26A2E", fontWeight: "600" },
   badgeThreshold: { color: "#A26A2E", fontSize: 10, marginTop: 2 },
 
@@ -1289,47 +1251,6 @@ const styles = StyleSheet.create({
   },
   errorText: { color: "#7A4A1E", fontSize: 13, textAlign: "center" },
 
-  bottomBar: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    backgroundColor: "rgba(255,248,240,0.97)",
-    borderTopWidth: 1,
-    borderTopColor: "#F0E0B8",
-    alignItems: "center",
-  },
-  feedBtn: {
-    width: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    backgroundColor: "#4CAF50",
-    paddingVertical: 16,
-    borderRadius: 9999,
-    shadowColor: "#2E7D32",
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  feedBtnBusy: { backgroundColor: "#7CB87E" },
-  feedText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", letterSpacing: 0.8 },
-  rechargeCta: {
-    width: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    backgroundColor: "#FF9933",
-    paddingVertical: 16,
-    borderRadius: 9999,
-    elevation: 6,
-  },
-
   modalRoot: { flex: 1, justifyContent: "center", alignItems: "center" },
   modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(40,20,0,0.5)" },
   modalCard: {
@@ -1371,4 +1292,80 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalSaveText: { color: "#FFFFFF", fontWeight: "800" },
+});
+
+const celebStyles = StyleSheet.create({
+  root: { flex: 1, justifyContent: "center", alignItems: "center" },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(40,20,0,0.65)" },
+  card: {
+    width: "86%",
+    backgroundColor: "#FFF8F0",
+    borderRadius: 24,
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    borderWidth: 2,
+    borderColor: "#D4AF37",
+    elevation: 10,
+  },
+  smallLabel: { fontSize: 10, letterSpacing: 3, color: "#CC7A29", fontWeight: "800" },
+  title: { marginTop: 6, fontSize: 22, fontWeight: "900", color: "#7A4A1E", textAlign: "center" },
+  iconWrap: {
+    marginTop: 16,
+    width: 110,
+    height: 110,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconRing: {
+    position: "absolute",
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    borderWidth: 3,
+    borderColor: "rgba(212,175,55,0.6)",
+  },
+  iconCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: "#FF9933",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 6,
+  },
+  pill: {
+    marginTop: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FF9933",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  pillText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  body: {
+    marginTop: 14,
+    color: "#7A4A1E",
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    paddingHorizontal: 6,
+  },
+  bodyStrong: { fontWeight: "800", color: "#CC7A29" },
+  shareBtn: {
+    marginTop: 20,
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#25D366",
+    paddingVertical: 14,
+    borderRadius: 9999,
+  },
+  shareBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
+  closeBtn: { marginTop: 10, paddingVertical: 10 },
+  closeBtnText: { color: "#A26A2E", fontWeight: "700", fontSize: 13 },
 });
