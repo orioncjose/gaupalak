@@ -1,34 +1,27 @@
-# Gau Sevak — Product Requirements (Iter 4)
+# Gau Sevak — Product Requirements (Iter 7)
 
 ## Concept
-Devotional Android mobile game. Users feed sacred cow via ₹10 donations, earn time-aware **Punya** (1× normal, 2× during Brahma Muhurta 04:00–06:00 IST or Godhuli 16:30–19:30 IST), build a **darshan streak**, unlock **milestone badges** (10 / 50 / 100 Punya), and **share a WhatsApp card** of their merit to invite others.
+Devotional Android app where users feed a sacred cow at **fixed daily prayer windows** to earn Punya, build a darshan streak, unlock milestones, and share their seva on WhatsApp.
 
-## Iteration 4 changes
-1. **Bug fix:** removed the extra `grass.png` overlay that appeared on top of the cow GIF during Feed (the user's `cow_eating.gif` already shows the cow eating grass). Verified by testing agent.
-2. **New: Share Punya screen** (`/share` route)
-   - WhatsApp-style card composed live in-app:
-     - "गौ सेवक / GAU SEVAK" branding with flower glyphs
-     - First frame of `cow_idle.gif` in a circular gold-bordered medallion
-     - User's photo (picked via `expo-image-picker`) in a circular ring; placeholder shown until picked
-     - Punya pill ("X Punya")
-     - Text: *"I received X Punya for my donation through Gau Sevak App 🐄🌸"*
-     - Footer: `https://gausevak.in`
-   - Picked photo: handled with the full permission contract (denied → re-ask, permanently blocked → Open Settings)
-   - Captured via `react-native-view-shot` as PNG → opens native share sheet via `expo-sharing`
-   - Caption *"I received X Punya for my donation through Gau Sevak App 🐄🌸 Join me: https://gausevak.in"* is auto-copied to clipboard (`expo-clipboard`) so the user can paste it in WhatsApp after sharing the image
-   - "Copy caption" button for manual copy
-3. **Home screen**: new "Share your Punya" CTA (whatsapp icon) below the leaderboard name row — navigates to `/share`
+## Iter 7 changes
+1. **Layout reordered**: title → active-window banner → streak chip → cow → tagline → amount selector → feed button → stats → milestones → name field → share CTA → leaderboard.
+2. **"Next bonus" line removed.** Banner only appears during an active window.
+3. **Brahma Muhurta moved to 06:00–09:00 IST** (was 04:00–06:00). Godhuli unchanged 16:30–19:30 IST.
+4. **Feed gating**: button greyed + non-clickable outside the two windows AND after the user has already fed during the current window today. Backend enforces with `last_feed_brahma_date` and `last_feed_godhuli_date`.
+5. **Amount selector ₹10 / ₹50 / ₹100** above feed button (default ₹10). Punya gained = `(amount/10) × 2`.
+6. **Name auto-prefixed "Gau Sevak "** on all display surfaces (leaderboard, edit row, share card). Raw input remains stored separately so editing shows the plain name.
+7. **New resting cow GIF** (`cow_resting.gif`) shown whenever feeding is closed; `cow_idle.gif` during a window; `cow_eating.gif` during feed animation.
 
 ## Backend
-- Unchanged in Iter 4. Existing endpoints and time-aware bonus + streak + milestone logic from Iter 3 continue to power /share.
+- `POST /api/feed { amount }`: validates `amount ∈ {10, 50, 100}`, requires active window (else 423), enforces once-per-window-per-day (else 409), debits wallet, awards punya.
+- `GET /api/me` returns `feed_status` (`can_feed`, `reason`, `active_window`, `next_window_*`) and `bonus` (active window only).
+- `POST /api/me/name`: stores raw + prefixed version; collapses any 'Gau Sevak ' the user supplies (case-insensitive).
+- `GET /api/leaderboard`: 'Gau Sevak ' prefix applied to all rows for display.
 
 ## Razorpay
-- Still MOCK mode. Replace placeholders in `/app/backend/.env` to go live test.
+Still MOCK until real test keys are added to `/app/backend/.env`.
 
-## Placeholder to replace later
-- App URL: `APP_URL = "https://gausevak.in"` (hard-coded at `/app/frontend/app/share.tsx:34`)
-
-## Out of Scope
-- Option 1 (AI-generated photo of user + cow) — explicitly deferred per user
+## Out of Scope (deferred)
 - Donation cause / specific Gaushala selection
-- Multi-user auth / referral tracking
+- Friend invites / referral
+- Multi-user auth
