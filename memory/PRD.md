@@ -1,27 +1,17 @@
-# Gau Sevak — Product Requirements (Iter 7)
+# Gau Sevak — Iter 8
 
-## Concept
-Devotional Android app where users feed a sacred cow at **fixed daily prayer windows** to earn Punya, build a darshan streak, unlock milestones, and share their seva on WhatsApp.
+## What's new in Iter 8
+1. **Live countdown** under the Feed button: "Next Godhuli opens in 01:21:49" — IST-aware, ticks every second, auto-refreshes the screen when it hits 00:00:00 so the user immediately sees the Feed button enable.
+2. **Compact Share card** — width 320→300px, cow medallion 200→140px, user photo 120→86px, paddings tightened. The "Add Your Photo" button is now visible on small phones (360×640) without scrolling.
 
-## Iter 7 changes
-1. **Layout reordered**: title → active-window banner → streak chip → cow → tagline → amount selector → feed button → stats → milestones → name field → share CTA → leaderboard.
-2. **"Next bonus" line removed.** Banner only appears during an active window.
-3. **Brahma Muhurta moved to 06:00–09:00 IST** (was 04:00–06:00). Godhuli unchanged 16:30–19:30 IST.
-4. **Feed gating**: button greyed + non-clickable outside the two windows AND after the user has already fed during the current window today. Backend enforces with `last_feed_brahma_date` and `last_feed_godhuli_date`.
-5. **Amount selector ₹10 / ₹50 / ₹100** above feed button (default ₹10). Punya gained = `(amount/10) × 2`.
-6. **Name auto-prefixed "Gau Sevak "** on all display surfaces (leaderboard, edit row, share card). Raw input remains stored separately so editing shows the plain name.
-7. **New resting cow GIF** (`cow_resting.gif`) shown whenever feeding is closed; `cow_idle.gif` during a window; `cow_eating.gif` during feed animation.
+## Carry-overs (unchanged)
+- Razorpay still MOCK
+- App URL placeholder still `https://gausevak.in`
+- Brahma Muhurta 06:00–09:00 IST, Godhuli 16:30–19:30 IST; feed once per window per day, ₹10/₹50/₹100
+- Cow GIFs: resting outside windows, idle during windows, eating during feed animation
+- Names auto-prefixed "Gau Sevak ", milestones 10/50/100, daily darshan streak, milestone celebration, WhatsApp share card
 
-## Backend
-- `POST /api/feed { amount }`: validates `amount ∈ {10, 50, 100}`, requires active window (else 423), enforces once-per-window-per-day (else 409), debits wallet, awards punya.
-- `GET /api/me` returns `feed_status` (`can_feed`, `reason`, `active_window`, `next_window_*`) and `bonus` (active window only).
-- `POST /api/me/name`: stores raw + prefixed version; collapses any 'Gau Sevak ' the user supplies (case-insensitive).
-- `GET /api/leaderboard`: 'Gau Sevak ' prefix applied to all rows for display.
-
-## Razorpay
-Still MOCK until real test keys are added to `/app/backend/.env`.
-
-## Out of Scope (deferred)
-- Donation cause / specific Gaushala selection
-- Friend invites / referral
-- Multi-user auth
+## Files
+- `/app/backend/server.py` (unchanged in iter 8)
+- `/app/frontend/app/index.tsx` — countdown logic + render
+- `/app/frontend/app/share.tsx` — compact card dimensions
