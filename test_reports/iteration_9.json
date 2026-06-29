@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 8 frontend verification COMPLETE — both new features work as spec'd. (1) Home renders without errors, no red ErrorOverlay, no 'Uncaught Error', no 'Cannot access fetchAll before initialization' regression. (2) feed-countdown chip present directly below feed-cow-button (since current IST 15:09 is outside both 06:00-09:00 Brahma and 16:30-19:30 Godhuli windows). Captured text: 'Next Godhuli opens in 01:19:57', 2.2s later 'Next Godhuli opens in 01:19:55' — ticks every second, IST-aware math correct (next window at 16:30 → ~1h21m from now). Regex format match confirmed: window-name='Godhuli', HH=01, MM=19, SS=57. (3) On /share at 360x640: pick-photo-btn visible without scrolling, bounding box {x:90, y:525, w:179, h:44} → top<640 AND bottom (569) <640. Touch target 44px height meets minimum. (4) cardOuter computed width=300px (was 320), cowFrame 140x140 (was 200), userPhotoWrap 86x86 (was 120) — all confirmed via getComputedStyle. Card looks balanced, no overflow, no text cut off (visual screenshot verified). (5) Share flows non-crashing: tap pick-photo-btn → ImagePicker permission flow opens silently on web (acceptable); tap share-whatsapp-btn → status banner shows 'Share failed: findNodeHandle is not supported on web. Use the ref property…' — this is a react-native-view-shot web limitation (NOT a regression, expected since Sharing.shareAsync is web-unavailable per mocked_apis note). (6) All previously-working features intact: tagline, streak-chip, amount-selector with ₹10/50/100, milestones (badges-row), leaderboard with 'Gau Sevak <name>' prefixed entries (Gau Sevak Radha Sharma 142, Gau Sevak Arjun Patel 96, Gau Sevak Sita Iyer 78, …). Deprecated packages detected: NONE. No SafeAreaView issues. No React Native red-screen errors. No new console errors beyond the documented Pixabay-audio 403 and autoplay-policy warnings carried from iter 7.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "share-whatsapp on web",
+        "issue": "captureRef (react-native-view-shot) throws 'findNodeHandle is not supported on web' so the share image cannot be generated in the web preview. Acceptable per the mocked_apis note ('expo-sharing unavailable on web') — will work on native iOS/Android builds, but if web is a target this needs a web fallback (e.g. dom-to-image or html2canvas).",
+        "affected_testIDs": ["share-whatsapp-btn", "share-status"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/iteration_9.json"
+  ],
+  "action_items": [
+    "OPTIONAL (web only): captureRef from react-native-view-shot is unsupported on web — share-whatsapp surfaces 'findNodeHandle is not supported on web' as user-visible status. If web sharing matters, swap to html2canvas or dom-to-image-more for Platform.OS==='web'. On native devices this is irrelevant.",
+    "OPTIONAL low-priority (carry-forward from iter 7): index.tsx now 1457 lines — still exceeds 700-line guideline. Suggest splitting CelebrationModal, Petal, Confetti, and IST-countdown helpers into separate modules.",
+    "OPTIONAL low-priority: console PAGEERR 'play() failed because the user didn't interact with the document first' from autoplay attempt on flute audio. Cosmetic on web."
+  ],
+  "critical_code_review_comments": [
+    "index.tsx:93-102 secondsUntilIst() correctly uses IST math via _istNow() (adds 5.5h to UTC) and only re-rolls the day when next_window_today=false OR diffMin<0. Verified: at 15:09 IST, target 16:30 IST → 81 min - 9s = ~01:20:51 — observed 01:19:57 (a few minutes elapsed during test setup, math correct).",
+    "index.tsx:221-242 countdown useEffect cleanup with clearInterval is correct. When tick reaches 0 it calls fetchAll() and returns — the next /api/me response will flip can_feed=true (if in window) and the same effect will then setCountdown(null). No leak.",
+    "index.tsx:576-584 countdown chip is conditionally rendered only when !canFeed && countdown — confirms hidden when backend reports can_feed=true. ✅ matches spec.",
+    "share.tsx:291-301 cardOuter width:300 fixed (not %); on a 360px viewport with horizontal padding 16+16=32, available width is 328 → card centered, no overflow. ✅",
+    "share.tsx:356-382 userPhotoWrap 86 with inner userPhoto 78 (radius 39) — math consistent. The userPhotoRing at 86x86 borderRadius 43 sits on top with absolute position, properly framed.",
+    "share.tsx still imports `expo-sharing` and uses `captureRef` which has no web fallback — see action_items."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "Not in scope this iteration (frontend-only request)",
+    "frontend": "8/8 acceptance items PASS"
+  },
+  "seed_data_creation": "None. Used existing default-user state from iter 8 (raw_name='John Doe', name='Gau Sevak John Doe', wallet=1000, punya=28). Mongo not mutated.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iter 8 features (live IST countdown + smaller share card) are verified at 360x640 mobile viewport. Backend feed_status payload contract relied on: can_feed:bool, next_window_name:str ('Brahma Muhurta'|'Godhuli'), next_window_start:str ('6am'|'4:30pm'), next_window_today:bool. If a future change renames these keys, the countdown will silently break (setCountdown(null) branch). For in-window testing the countdown should NOT render — only way to verify in headless preview is to wait for 16:30 IST or to mock _ist_now() on backend. Card dimensions are verified via getComputedStyle in browser (cardOuter 300px, cowFrame 140x140, userPhotoWrap 86x86) — if main agent re-tweaks sizes, update style constants in share.tsx:291-382.",
+  "rca_of_issue": "N/A — no defects found this iteration. Both spec items implemented correctly."
+}

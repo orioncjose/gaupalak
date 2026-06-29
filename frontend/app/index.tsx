@@ -72,6 +72,43 @@ const PETAL_POSITIONS = Array.from({ length: PETAL_COUNT }, (_, i) => ({
 
 const AMOUNT_CHOICES = [10, 50, 100] as const;
 
+// ---- IST countdown helpers -------------------------------------------------
+function _istNow(): Date {
+  const utc = Date.now() + new Date().getTimezoneOffset() * 60_000;
+  return new Date(utc + 5.5 * 60 * 60_000);
+}
+
+function _parseIstClockToMinutes(s: string): number | null {
+  // "6am" / "9am" / "4:30pm" / "7:30pm"
+  const m = s.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const mins = m[2] ? parseInt(m[2], 10) : 0;
+  const pm = m[3] === "pm";
+  if (h === 12) h = 0;
+  if (pm) h += 12;
+  return h * 60 + mins;
+}
+
+function secondsUntilIst(startStr: string, today: boolean): number {
+  const targetMin = _parseIstClockToMinutes(startStr);
+  if (targetMin == null) return 0;
+  const now = _istNow();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowSec = now.getSeconds();
+  let diffMin = targetMin - nowMin;
+  if (!today || diffMin < 0) diffMin += 24 * 60;
+  return Math.max(0, diffMin * 60 - nowSec);
+}
+
+function formatHms(total: number): string {
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
+
 type Bonus = {
   name: string | null;
   multiplier: number;
@@ -127,6 +164,7 @@ export default function Home() {
   const [amount, setAmount] = useState<number>(10);
   const [celebMilestone, setCelebMilestone] = useState<Milestone | null>(null);
   const [seenMilestones, setSeenMilestones] = useState<Set<number> | null>(null);
+  const [countdown, setCountdown] = useState<string | null>(null);
 
   // Feed-animation values
   const showEating = useSharedValue(0);
@@ -178,6 +216,30 @@ export default function Home() {
       fetchAll();
     }, [fetchAll]),
   );
+
+  // Live countdown to next feeding window (IST-aware, ticks every second).
+  useEffect(() => {
+    if (!me || me.feed_status?.can_feed) {
+      setCountdown(null);
+      return;
+    }
+    const startStr = me.feed_status?.next_window_start;
+    const isToday = me.feed_status?.next_window_today;
+    if (!startStr) return;
+
+    const tick = () => {
+      const remaining = secondsUntilIst(startStr, !!isToday);
+      if (remaining <= 0) {
+        setCountdown(null);
+        fetchAll();
+        return;
+      }
+      setCountdown(formatHms(remaining));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [me, fetchAll]);
 
   // Load + seed seen-milestones, then watch for new unlocks (combined to avoid race).
   useEffect(() => {
@@ -511,6 +573,15 @@ export default function Home() {
             )}
           </TouchableOpacity>
         </View>
+        {!canFeed && countdown ? (
+          <View style={styles.countdownWrap} testID="feed-countdown">
+            <Ionicons name="time-outline" size={14} color="#A26A2E" />
+            <Text style={styles.countdownText}>
+              Next {me?.feed_status?.next_window_name ?? "window"} opens in{" "}
+              <Text style={styles.countdownStrong}>{countdown}</Text>
+            </Text>
+          </View>
+        ) : null}
 
         {/* Stats */}
         <View style={styles.statsRow}>
@@ -1064,6 +1135,21 @@ const styles = StyleSheet.create({
   },
   feedBtnDisabled: { backgroundColor: "#B9B9B9", elevation: 0 },
   feedText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", letterSpacing: 0.8 },
+
+  countdownWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 16,
+  },
+  countdownText: { color: "#7A4A1E", fontSize: 12 },
+  countdownStrong: {
+    color: "#CC7A29",
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
 
   statsRow: {
     flexDirection: "row",

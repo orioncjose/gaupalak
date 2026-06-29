@@ -232,7 +232,7 @@ export default function ShareScreen() {
 
         <View style={styles.captionBox} testID="caption-preview">
           <Text style={styles.captionHintLabel}>
-            <Ionicons name="information-circle" size={11} color="#A26A2E" /> WhatsApp on Android doesn't accept pre-filled captions when sharing an image — we'll copy the caption to your clipboard so you can paste it in one tap.
+            <Ionicons name="information-circle" size={11} color="#A26A2E" /> WhatsApp on Android doesn&apos;t accept pre-filled captions when sharing an image — we&apos;ll copy the caption to your clipboard so you can paste it in one tap.
           </Text>
         </View>
 
@@ -289,10 +289,10 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 16, paddingTop: 4, alignItems: "center" },
 
   cardOuter: {
-    marginTop: 8,
-    borderRadius: 24,
+    marginTop: 4,
+    borderRadius: 22,
     overflow: "hidden",
-    width: 320,
+    width: 300,
     shadowColor: "#7A4A1E",
     shadowOpacity: 0.18,
     shadowRadius: 16,
@@ -300,38 +300,38 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   cardInner: {
-    paddingVertical: 18,
-    paddingHorizontal: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     alignItems: "center",
     borderWidth: 2,
     borderColor: "#D4AF37",
-    borderRadius: 24,
+    borderRadius: 22,
   },
   cardTopBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 2,
+    gap: 6,
+    marginBottom: 0,
   },
-  cardBrandHindi: { fontSize: 18, color: "#7A4A1E", fontWeight: "800" },
+  cardBrandHindi: { fontSize: 16, color: "#7A4A1E", fontWeight: "800" },
   cardBrand: {
-    fontSize: 11,
+    fontSize: 10,
     color: "#A26A2E",
-    letterSpacing: 4,
-    marginBottom: 12,
+    letterSpacing: 3,
+    marginBottom: 8,
     fontWeight: "700",
   },
 
   cowFrameWrap: {
-    width: 200,
-    height: 200,
+    width: 140,
+    height: 140,
     alignItems: "center",
     justifyContent: "center",
   },
   cowFrame: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
     overflow: "hidden",
     borderWidth: 3,
     borderColor: "#D4AF37",
@@ -343,8 +343,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginTop: 14,
-    marginBottom: 10,
+    marginTop: 10,
+    marginBottom: 6,
     alignSelf: "stretch",
   },
   dividerLine: {
@@ -354,15 +354,15 @@ const styles = StyleSheet.create({
   },
 
   userPhotoWrap: {
-    width: 120,
-    height: 120,
+    width: 86,
+    height: 86,
     alignItems: "center",
     justifyContent: "center",
   },
   userPhoto: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
     backgroundColor: "#FFF8F0",
   },
   userPhotoPlaceholder: {
@@ -374,16 +374,16 @@ const styles = StyleSheet.create({
   },
   userPhotoRing: {
     position: "absolute",
-    width: 120,
-    height: 120,
-    borderRadius: 60,
+    width: 86,
+    height: 86,
+    borderRadius: 43,
     borderWidth: 2,
     borderColor: "#FF9933",
   },
 
   donorName: {
-    marginTop: 8,
-    fontSize: 14,
+    marginTop: 6,
+    fontSize: 13,
     fontWeight: "700",
     color: "#7A4A1E",
   },
@@ -393,49 +393,51 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     backgroundColor: "#FF9933",
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
     borderRadius: 9999,
-    marginTop: 8,
+    marginTop: 6,
   },
+  pillText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   punyaPillText: {
     color: "#FFFFFF",
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "800",
     letterSpacing: 0.5,
   },
 
   cardLine: {
-    marginTop: 12,
+    marginTop: 8,
     color: "#7A4A1E",
-    fontSize: 12,
+    fontSize: 11,
     textAlign: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
+    lineHeight: 15,
   },
   cardLineStrong: {
     color: "#7A4A1E",
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: "800",
     textAlign: "center",
     marginTop: 2,
   },
 
   cardFooter: {
-    marginTop: 14,
-    paddingTop: 10,
+    marginTop: 10,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: "rgba(212,175,55,0.5)",
     alignSelf: "stretch",
     alignItems: "center",
   },
-  cardFooterText: { color: "#A26A2E", fontSize: 11, letterSpacing: 1, fontWeight: "700" },
+  cardFooterText: { color: "#A26A2E", fontSize: 10, letterSpacing: 1, fontWeight: "700" },
 
   pickBtn: {
-    marginTop: 22,
+    marginTop: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingVertical: 12,
+    paddingVertical: 11,
     paddingHorizontal: 22,
     backgroundColor: "#FFFFFF",
     borderRadius: 9999,
