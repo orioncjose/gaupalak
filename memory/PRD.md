@@ -1,17 +1,15 @@
-# Gau Sevak — Iter 8
+# Gau Sevak — Iter 9
 
-## What's new in Iter 8
-1. **Live countdown** under the Feed button: "Next Godhuli opens in 01:21:49" — IST-aware, ticks every second, auto-refreshes the screen when it hits 00:00:00 so the user immediately sees the Feed button enable.
-2. **Compact Share card** — width 320→300px, cow medallion 200→140px, user photo 120→86px, paddings tightened. The "Add Your Photo" button is now visible on small phones (360×640) without scrolling.
+## What's new in Iter 9
+1. **Amount selector now only ₹10 and ₹20** (was 10/50/100). Default remains ₹10.
+2. **Every fresh install seeds the wallet with ₹50** (was ₹0) — enough for 2-5 feeds so users can try the flow immediately without a recharge.
 
-## Carry-overs (unchanged)
-- Razorpay still MOCK
-- App URL placeholder still `https://gausevak.in`
-- Brahma Muhurta 06:00–09:00 IST, Godhuli 16:30–19:30 IST; feed once per window per day, ₹10/₹50/₹100
-- Cow GIFs: resting outside windows, idle during windows, eating during feed animation
-- Names auto-prefixed "Gau Sevak ", milestones 10/50/100, daily darshan streak, milestone celebration, WhatsApp share card
+## Everything else carries over from previous iters (unchanged)
+- Brahma Muhurta 06:00–09:00 IST, Godhuli 16:30–19:30 IST — feed only during these windows, once per window per day
+- Time-aware countdown, milestone celebration modal (10/50/100 Punya), darshan streak
+- Cow GIFs: resting outside windows, idle during windows, eating during feed
+- Names auto-prefixed "Gau Sevak "
+- WhatsApp share card (compact, small-phone friendly)
+- Razorpay MOCK (real keys switch it live-test automatically)
+- App URL placeholder `https://gausevak.in`
 
-## Files
-- `/app/backend/server.py` (unchanged in iter 8)
-- `/app/frontend/app/index.tsx` — countdown logic + render
-- `/app/frontend/app/share.tsx` — compact card dimensions
