@@ -70,7 +70,7 @@ const PETAL_POSITIONS = Array.from({ length: PETAL_COUNT }, (_, i) => ({
   spin: i % 2 === 0 ? 1 : -1,
 }));
 
-const AMOUNT_CHOICES = [10, 50, 100] as const;
+const AMOUNT_CHOICES = [10, 20] as const;
 
 // ---- IST countdown helpers -------------------------------------------------
 function _istNow(): Date {

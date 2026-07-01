@@ -36,7 +36,8 @@ RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 DEFAULT_USER_ID = "default-user"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-ALLOWED_AMOUNTS = (10, 50, 100)
+ALLOWED_AMOUNTS = (10, 20)
+INITIAL_WALLET_BALANCE = 50   # every new user starts with ₹50 seed balance
 NAME_PREFIX = "Gau Sevak "
 
 RAZORPAY_MOCK_MODE = (
@@ -142,7 +143,7 @@ class User(BaseModel):
     user_id: str = DEFAULT_USER_ID
     name: str = ""                    # display name with prefix (e.g. "Gau Sevak John Doe")
     raw_name: str = ""                # exactly what the user typed
-    wallet_balance: int = 0
+    wallet_balance: int = INITIAL_WALLET_BALANCE
     total_donated: int = 0
     feed_count: int = 0
     punya: int = 0
