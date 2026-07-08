@@ -21,6 +21,7 @@ from typing import List, Literal, Optional
 import razorpay
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
@@ -390,6 +391,24 @@ async def startup():
 @api.get("/")
 async def root():
     return {"app": "Gau Palak", "razorpay_mock": RAZORPAY_MOCK_MODE, "bonus": _bonus_for_now().model_dump()}
+
+
+@api.get("/policies/privacy")
+async def download_privacy():
+    return FileResponse(
+        "/app/policies/gau-palak-privacy-policy.html",
+        media_type="text/html",
+        filename="gau-palak-privacy-policy.html",
+    )
+
+
+@api.get("/policies/refund")
+async def download_refund():
+    return FileResponse(
+        "/app/policies/gau-palak-refund-policy.html",
+        media_type="text/html",
+        filename="gau-palak-refund-policy.html",
+    )
 
 
 @api.get("/me", response_model=User)
