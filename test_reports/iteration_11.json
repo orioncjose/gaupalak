@@ -1,0 +1,48 @@
+{
+  "summary": "Iteration 10 (Gau Palak rebrand) — dynamic run COMPLETE end-to-end. BACKEND (6/6 pytest pass in /app/backend/tests/test_iteration10.py): (1) GET /api/ returns app='Gau Palak', razorpay_mock=true; (2) Fresh user (after users+self-donor delete) → GET /api/me returns wallet_balance=50, punya=0, total_donated=0, feed_count=0; (3) POST /api/me/name {'John Doe'} → name='Gau Palak John Doe', raw_name='John Doe'; (4) POST /api/me/name {'Gau Palak John'} → prefix de-duped to name='Gau Palak John', raw_name='John'; (5) POST /api/me/name {'gau sevak Ravi'} → NOT stripped, name='Gau Palak gau sevak Ravi' (acceptable per spec); (6) GET /api/leaderboard returns all rows prefixed 'Gau Palak ' incl. 'Gau Palak Radha Sharma'. FRONTEND (Playwright, 375x667, /api mongo pre-reset): header <img> src contains 'gau_palak_logo'; DOM contains NO 'GAU SEVAK' / 'गौ सेवक' / 'Gau Sevak' on home, /share, or /wallet; tagline exactly 'A portion of your offering will be donated to feed and care for real cows.'; wallet-balance-text='₹50' on fresh user; amount selector has EXACTLY amount-10 + amount-20 (0 of 50/100); leaderboard sub-header text = 'Top Palaks' (not 'Top Sevaks'); all 7 demo leaderboard rows carry 'Gau Palak ' prefix (Radha Sharma, Arjun Patel, Sita Iyer, Vikram Singh, Meera Joshi, Karan Reddy, Ananya Gupta). Name modal flow: set-name-cta opened modal → helper subtitle contains 'Gau Palak' → typed 'John Doe' → name-save → edit-name-row displays 'You: Gau Palak John Doe' → leaderboard refreshed and now shows an 8th row 'Gau Palak John Doe (You)'. /share card renders 'गौ पालक', 'GAU PALAK', donor name 'Gau Palak John Doe', cardLineStrong 'Gau Palak App 🐄🌸', footer 'https://gaupalak.in'. No ErrorOverlay red-screens on home / /share / /wallet. Carry-forward features intact: cow_resting.gif visible (outside window), streak-chip '1 day darshan streak', countdown chip 'Next Godhuli opens in 01:51:15', 3 milestones cards, share-punya-cta. Deprecated packages detected: NONE. Console warnings limited to React Native Web internals (shadow*, pointerEvents) and Pixabay audio 403s — pre-existing and non-blocking.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Home (Milestones row)",
+        "issues": [
+          "Middle milestone card title still reads 'Devoted Sevak' (from server.py:130 MILESTONES). Not caught by the spec's strict banned-substring check ('Gau Sevak' with the Gau prefix), but the standalone word 'Sevak' remains user-facing in the badges row and is inconsistent with the Gau Palak rebrand. Consider renaming to e.g. 'Devoted Palak' or 'Devoted Bhakt'."
+        ]
+      }
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration10.py",
+    "/app/test_reports/pytest/iteration10.xml",
+    "/app/test_reports/iteration_11.json"
+  ],
+  "action_items": [
+    "OPTIONAL rebrand polish: rename milestone title 'Devoted Sevak' → 'Devoted Palak' (or similar) in server.py MILESTONES[1]['title']. Purely cosmetic; does not affect any spec assertion in this iteration.",
+    "Cosmetic (React Native Web internal, pre-existing): 'shadow* style props are deprecated' and 'props.pointerEvents is deprecated' warnings originate from RNW library internals, safe to ignore."
+  ],
+  "critical_code_review_comments": [
+    "server.py:41 NAME_PREFIX='Gau Palak ' — single source of truth for display prefix. _display_name(), _build_user_response() strip logic, and /me/name de-dupe all reference it correctly (lines 219-221, 274-277, 405-406).",
+    "server.py:405-406 set_name only strips the CURRENT prefix ('Gau Palak '), so a user typing legacy 'gau sevak Ravi' will end up as 'Gau Palak gau sevak Ravi' — matches spec ('acceptable since Sevak was rebranded away').",
+    "server.py:381 FastAPI(title='Gau Palak API') and /api/ root returns app='Gau Palak' — branding consistent.",
+    "index.tsx:58 HEADER_LOGO uses gau_palak_logo.png and index.tsx:682 sub-header hard-codes 'Top Palaks'. Home DOM verified free of legacy 'Gau Sevak' / 'गौ सेवक'.",
+    "share.tsx:34 APP_URL='https://gaupalak.in' — footer + caption both use the new domain; share.tsx:61 caption template uses 'Gau Palak App 🐄🌸'.",
+    "share.tsx:155,158,199 card visible strings ('गौ पालक', 'GAU PALAK', 'Gau Palak App 🐄🌸') all rebranded.",
+    "Minor: share.tsx module docstring (lines 1-9) still references 'GAU SEVAK' and 'gausevak.in' — non-user-facing legacy comment, explicitly excluded from this iteration per agent_to_agent_context_note.",
+    "server.py:130 MILESTONES[1]['title']='Devoted Sevak' — user-facing in badges-row (verified rendered on Home). This is the only remaining user-visible 'Sevak' string. Consider updating."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration10.py (new)"
+  ],
+  "success_rate": {
+    "backend": "6/6 (100%)",
+    "frontend": "12/12 acceptance items PASS (all items in features_or_bugs_to_test verified dynamically)"
+  },
+  "seed_data_creation": "Before both pytest and playwright runs the default-user + self donor documents were deleted (db.users.delete_many({'user_id':'default-user'}) and db.donors.delete_many({'donor_id':'self'})) so the ₹50 seed path via /api/me was exercised. Playwright then set the name 'John Doe' via /api/me/name, creating a self donor row visible on the leaderboard.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iter 10 rebrand FULLY verified. Only residual user-facing 'Sevak' string is server.py MILESTONES[1]['title']='Devoted Sevak', which is optional to fix. To reproduce the ₹50 seed check manually: `mongosh $DB_NAME --eval 'db.users.deleteOne({user_id:\"default-user\"}); db.donors.deleteOne({donor_id:\"self\"})'` then curl $EXPO_PUBLIC_BACKEND_URL/api/me — expect wallet_balance:50. test_iteration10.py fixtures wipe+recreate the user internally, so it is idempotent/safe to re-run. Previous iteration test files (test_iteration3/7/9.py) may still assert app='Gau Sevak' — DO NOT re-run those against the current backend (per agent_to_agent_context_note). Razorpay stays MOCKED pending user's payment-provider decision.",
+  "rca_of_issue": "N/A — no defects encountered. All spec items green on first dynamic run."
+}

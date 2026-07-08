@@ -31,7 +31,7 @@ import { captureRef } from "react-native-view-shot";
 const COW_SHARE = require("../assets/images/cow_share.png");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
-const APP_URL = "https://gausevak.in";
+const APP_URL = "https://gaupalak.in";
 
 type Me = {
   name: string;
@@ -58,7 +58,7 @@ export default function ShareScreen() {
   }, []);
 
   const caption = me
-    ? `I received ${me.punya} Punya for my donation through Gau Sevak App 🐄🌸 Join me: ${APP_URL}`
+    ? `I received ${me.punya} Punya for my donation through Gau Palak App 🐄🌸 Join me: ${APP_URL}`
     : "";
 
   const pickPhoto = useCallback(async () => {
@@ -152,10 +152,10 @@ export default function ShareScreen() {
           >
             <View style={styles.cardTopBar}>
               <Ionicons name="flower" size={14} color="#D4AF37" />
-              <Text style={styles.cardBrandHindi}>गौ सेवक</Text>
+              <Text style={styles.cardBrandHindi}>गौ पालक</Text>
               <Ionicons name="flower" size={14} color="#D4AF37" />
             </View>
-            <Text style={styles.cardBrand}>GAU SEVAK</Text>
+            <Text style={styles.cardBrand}>GAU PALAK</Text>
 
             <View style={styles.cowFrameWrap}>
               <View style={styles.cowFrame}>
@@ -196,7 +196,7 @@ export default function ShareScreen() {
             <Text style={styles.cardLine}>
               I received {me?.punya ?? 0} Punya for my donation through
             </Text>
-            <Text style={styles.cardLineStrong}>Gau Sevak App 🐄🌸</Text>
+            <Text style={styles.cardLineStrong}>Gau Palak App 🐄🌸</Text>
 
             <View style={styles.cardFooter}>
               <Text style={styles.cardFooterText}>{APP_URL}</Text>

@@ -38,7 +38,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 ALLOWED_AMOUNTS = (10, 20)
 INITIAL_WALLET_BALANCE = 50   # every new user starts with ₹50 seed balance
-NAME_PREFIX = "Gau Sevak "
+NAME_PREFIX = "Gau Palak "
 
 RAZORPAY_MOCK_MODE = (
     not RAZORPAY_KEY_ID
@@ -378,7 +378,7 @@ async def _upsert_self_donor(user: dict):
 # ---------------------------------------------------------------------------
 # App + Router
 # ---------------------------------------------------------------------------
-app = FastAPI(title="Gau Sevak API")
+app = FastAPI(title="Gau Palak API")
 api = APIRouter(prefix="/api")
 
 
@@ -389,7 +389,7 @@ async def startup():
 
 @api.get("/")
 async def root():
-    return {"app": "Gau Sevak", "razorpay_mock": RAZORPAY_MOCK_MODE, "bonus": _bonus_for_now().model_dump()}
+    return {"app": "Gau Palak", "razorpay_mock": RAZORPAY_MOCK_MODE, "bonus": _bonus_for_now().model_dump()}
 
 
 @api.get("/me", response_model=User)

@@ -55,6 +55,7 @@ import { storage } from "../src/utils/storage";
 const COW_IDLE = require("../assets/images/cow_idle.gif");
 const COW_EATING = require("../assets/images/cow_eating.gif");
 const COW_RESTING = require("../assets/images/cow_resting.gif");
+const HEADER_LOGO = require("../assets/images/gau_palak_logo.png");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 
@@ -431,8 +432,11 @@ export default function Home() {
           </TouchableOpacity>
 
           <View style={styles.titleWrap}>
-            <Text style={styles.titleHindi}>गौ सेवक</Text>
-            <Text style={styles.titleEnglish}>GAU SEVAK</Text>
+            <ExpoImage
+              source={HEADER_LOGO}
+              style={styles.headerLogo}
+              contentFit="contain"
+            />
           </View>
 
           <TouchableOpacity
@@ -517,7 +521,7 @@ export default function Home() {
 
         {/* Tagline */}
         <Text style={styles.tagline} testID="tagline">
-          We partner with Gaushalas across India. Every offering on the app helps feed and care for real cows.
+          A portion of your offering will be donated to feed and care for real cows.
         </Text>
 
         {/* Feeding-closed reason (visible when can't feed) */}
@@ -675,7 +679,7 @@ export default function Home() {
         <View style={styles.lbHeader}>
           <Ionicons name="trophy" size={18} color="#D4AF37" />
           <Text style={styles.lbHeaderText}>Leaderboard</Text>
-          <Text style={styles.lbHeaderSub}>Top Sevaks</Text>
+          <Text style={styles.lbHeaderSub}>Top Palaks</Text>
         </View>
         <View style={styles.lbList} testID="leaderboard-list">
           {leaderboard.length === 0 ? (
@@ -741,7 +745,7 @@ export default function Home() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Your name on the leaderboard</Text>
             <Text style={styles.modalSub}>
-              We&apos;ll display it as “Gau Sevak {nameDraft.trim() || "<your name>"}”.
+              We&apos;ll display it as “Gau Palak {nameDraft.trim() || "<your name>"}”.
             </Text>
             <TextInput
               testID="name-input"
@@ -953,7 +957,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E8C97A",
   },
-  titleWrap: { alignItems: "center" },
+  titleWrap: { alignItems: "center", flex: 1, marginHorizontal: 12 },
+  headerLogo: { width: 180, height: 44 },
   titleHindi: { fontSize: 22, color: "#7A4A1E", fontWeight: "700", letterSpacing: 0.5 },
   titleEnglish: {
     fontSize: 10,
