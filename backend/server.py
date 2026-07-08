@@ -127,7 +127,7 @@ class FeedStatus(BaseModel):
 
 MILESTONES = [
     {"threshold": 10,  "title": "First Steps",   "icon": "leaf"},
-    {"threshold": 50,  "title": "Devoted Sevak", "icon": "flower"},
+    {"threshold": 50,  "title": "Devoted Palak", "icon": "flower"},
     {"threshold": 100, "title": "Param Bhakt",   "icon": "trophy"},
 ]
 
