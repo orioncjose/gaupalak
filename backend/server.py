@@ -432,10 +432,11 @@ async def download_feature_graphic():
 @api.get("/store-assets/screenshot/{n}")
 async def download_screenshot(n: int):
     files = {
-        1: ("01-home-during-godhuli.png", "gau-palak-screenshot-1.png"),
-        2: ("02-milestones-leaderboard.png", "gau-palak-screenshot-2.png"),
-        3: ("03-full-view.png", "gau-palak-screenshot-3.png"),
-        4: ("04-share-card.png", "gau-palak-screenshot-4-share.png"),
+        1: ("01-home-hero.png",     "gau-palak-01-home.png"),
+        2: ("02-milestones.png",    "gau-palak-02-milestones.png"),
+        3: ("03-leaderboard.png",   "gau-palak-03-leaderboard.png"),
+        4: ("04-share-punya.png",   "gau-palak-04-share.png"),
+        5: ("05-wallet.png",        "gau-palak-05-wallet.png"),
     }
     if n not in files:
         raise HTTPException(status_code=404, detail="Not found")
