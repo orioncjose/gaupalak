@@ -411,6 +411,40 @@ async def download_refund():
     )
 
 
+@api.get("/policies/index")
+async def download_index():
+    return FileResponse(
+        "/app/policies/index.html",
+        media_type="text/html",
+        filename="index.html",
+    )
+
+
+@api.get("/store-assets/feature-graphic")
+async def download_feature_graphic():
+    return FileResponse(
+        "/app/policies/feature-graphic-1024x500.png",
+        media_type="image/png",
+        filename="gau-palak-feature-graphic-1024x500.png",
+    )
+
+
+@api.get("/store-assets/screenshot/{n}")
+async def download_screenshot(n: int):
+    files = {
+        1: ("01-home-during-godhuli.png", "gau-palak-screenshot-1.png"),
+        2: ("02-milestones-leaderboard.png", "gau-palak-screenshot-2.png"),
+        3: ("03-full-view.png", "gau-palak-screenshot-3.png"),
+        4: ("04-share-card.png", "gau-palak-screenshot-4-share.png"),
+    }
+    if n not in files:
+        raise HTTPException(status_code=404, detail="Not found")
+    src, dl = files[n]
+    return FileResponse(
+        f"/app/policies/screenshots/{src}", media_type="image/png", filename=dl
+    )
+
+
 @api.get("/me", response_model=User)
 async def get_me():
     user = await _get_or_create_user(tick_streak=True)

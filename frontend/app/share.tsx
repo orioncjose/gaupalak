@@ -31,7 +31,7 @@ import { captureRef } from "react-native-view-shot";
 const COW_SHARE = require("../assets/images/cow_share.png");
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
-const APP_URL = "https://gaupalak.in";
+const APP_URL = "https://orioncjose.github.io/gaupalak/";
 
 type Me = {
   name: string;
